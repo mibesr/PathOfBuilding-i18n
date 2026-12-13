@@ -29,7 +29,6 @@ print_help() {
   -h, --help                     显示本帮助信息并退出
   --clean                        清理对应目标的 build、stage 目录及 i18n 缓存
   --list-versions                列出对应目标的当前本地版本与上游最新 15 个版本
-  --sync-i18n                    从 Hsiung-Shao/PobTools-zh 拉取最新上游注入脚本
   --keep-trees=<N>               仅保留最近 N 个大版本的天赋树数据（默认: 2）
   --upgrade[=<version|tag|ref>]  升级上游子模块到最新正式版（或指定版本/分支/Commit）后编译
   --package                      强制生成最终归档包（macOS .dmg / Linux .tar.gz / Windows .zip）
@@ -41,7 +40,6 @@ TARGET_ARCH="$DEFAULT_ARCH"
 DO_CLEAN=0
 DO_UPGRADE=0
 DO_LIST=0
-DO_SYNC_I18N=0
 DO_PACKAGE=0
 EXPLICIT_TARGET=0
 UPGRADE_REF=""
@@ -53,7 +51,6 @@ for arg in "$@"; do
         -h|--help) print_help; exit 0 ;;
         --clean) DO_CLEAN=1 ;;
         --list-versions) DO_LIST=1 ;;
-        --sync-i18n) DO_SYNC_I18N=1 ;;
         --package) DO_PACKAGE=1 ;;
         --keep-trees=*) KEEP_TREES="${arg#--keep-trees=}" ;;
         --upgrade) DO_UPGRADE=1 ;;
@@ -76,49 +73,6 @@ esac
 
 PYTHON_BIN="python3"
 command -v python3 >/dev/null 2>&1 || PYTHON_BIN="python"
-
-gh_api_get() {
-    local endpoint="$1"
-    if command -v gh >/dev/null 2>&1; then
-        gh api "$endpoint"
-    else
-        curl -fsSL "https://github.com{endpoint}"
-    fi
-}
-
-sync_i18n_inject() {
-    local repo="Hsiung-Shao/PobTools-zh" dest_dir="i18n"
-    echo "=== Syncing upstream i18n scripts from ${repo} ==="
-    mkdir -p "$dest_dir"
-
-    local meta tree_json
-    meta=$(gh_api_get "repos/${repo}/commits/HEAD" | "$PYTHON_BIN" -c 'import sys,json; d=json.load(sys.stdin); print(d.get("sha","")[:12], d.get("commit",{}).get("committer",{}).get("date","")[:10])')
-    read -r head_sha head_date <<< "$meta"
-    tree_json=$(gh_api_get "repos/${repo}/git/trees/${head_sha}?recursive=1")
-
-    for fname in poecharm_inject.lua inject_poe1.lua inject_poe2.lua; do
-        local rpath
-        rpath=$(printf '%s' "$tree_json" | "$PYTHON_BIN" -c 'import sys,json; t=sys.argv[1]; print(next((i["path"] for i in json.load(sys.stdin).get("tree",[]) if i.get("path","").endswith(t)), ""))' "$fname")
-        [[ -n "$rpath" ]] || { echo "Error: ${fname} not found in ${repo}"; exit 1; }
-
-        local out_tmp="/tmp/${fname}.tmp"
-        printf -- "-- Synced from upstream repository: %s\n-- Upstream path: %s\n-- Upstream commit: %s (%s)\n\n" "$repo" "$rpath" "$head_sha" "$head_date" > "$out_tmp"
-        if command -v gh >/dev/null 2>&1; then
-            gh api "repos/${repo}/contents/${rpath}?ref=${head_sha}" -H "Accept: application/vnd.github.raw+json" >> "$out_tmp"
-        else
-            local raw_url
-            printf -v raw_url '%s//%s.%s/%s/%s/%s' 'https:' 'raw' 'githubusercontent.com' "$repo" "$head_sha" "$rpath"
-            curl -fsSL "$raw_url" >> "$out_tmp"
-        fi
-
-        [[ -s "$out_tmp" ]] || { rm -f "$out_tmp"; echo "Error: Empty ${fname}"; exit 1; }
-        [[ "$fname" != "poecharm_inject.lua" ]] || grep -q "PobToolsTranslate" "$out_tmp" || { rm -f "$out_tmp"; echo "Error: Invalid ${fname}"; exit 1; }
-        command -v luajit >/dev/null 2>&1 && luajit -bl "$out_tmp" >/dev/null
-        mv "$out_tmp" "${dest_dir}/${fname}"
-        echo "  - ${rpath} @ ${head_sha} -> ${dest_dir}/${fname}"
-    done
-    git diff --stat "$dest_dir" || true
-}
 
 read_manifest_ver() {
     grep -oE '<Version[^>]*number="[^"]+"' "$1/manifest.xml" 2>/dev/null | head -n 1 | sed -E 's/.*number="([^"]+)".*/\1/' || echo "unknown"
@@ -329,11 +283,6 @@ with zipfile.ZipFile(dst, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6
 mkdir -p /tmp/pob-cache
 EXISTING_CACERT=$(find build -name "cacert.pem" 2>/dev/null | head -n 1 || true)
 [[ -n "$EXISTING_CACERT" && -f "$EXISTING_CACERT" ]] && cp "$EXISTING_CACERT" /tmp/pob-cache/cacert.pem
-
-if (( DO_SYNC_I18N )); then
-    sync_i18n_inject
-    (( EXPLICIT_TARGET )) || exit 0
-fi
 
 [[ "$TARGET_GAME" == "poe1" || "$TARGET_GAME" == "all" ]] && \
     build_variant "poe1" "PathOfBuilding" "PathOfBuildingCommunity/PathOfBuilding" "Path of Building" "ch.spidy.PathOfBuildingMac" "PathOfBuildingMac" "PathOfBuilding-Mac-PoE1"
