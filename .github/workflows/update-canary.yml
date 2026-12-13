@@ -46,9 +46,7 @@ jobs:
 
       - name: Build the LuaJIT the wrapper ships
         run: |
-          port_dir=$(jq -r '.versions[0].path' SimpleGraphic/vcpkg-ports/versions/l-/luajit.json \
-
-            | sed 's|^\$|SimpleGraphic/vcpkg-ports|')
+          port_dir=$(jq -r '.versions[0].path' SimpleGraphic/vcpkg-ports/versions/l-/luajit.json | sed 's|^\$|SimpleGraphic/vcpkg-ports|')
           ref=$(grep -oE '\bREF [0-9a-f]{40}' "$port_dir/portfile.cmake" | awk '{print $2}')
           echo "LuaJIT $ref (from $port_dir)"
           git init -q luajit-src
