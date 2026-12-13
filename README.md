@@ -48,6 +48,12 @@ Download the latest release package for your platform from the **Releases** page
 - **macOS**: Open the `.dmg` (`arm64` or `x86_64`) for PoE 1 or PoE 2 and drag the app to `/Applications`.
 - **Windows / Linux**: Extract the release archive and run the `PathOfBuilding` executable.
 
+- **macOS**: Open the `.dmg` (`arm64` or `x86_64`) for PoE 1 or PoE 2 and drag the app to `/Applications`.
+  > **Note (Unnotarized Build)**: If macOS Gatekeeper warns that the app is damaged or from an unidentified developer on first launch, run the following command in Terminal to clear the quarantine attribute:
+  > ```bash
+  > xattr -cr "/Applications/Path of Building.app" "/Applications/Path of Building - PoE2.app" 2>/dev/null || true
+  > ```
+
 ## Credits
 
 - **[stevschmid/PathOfBuilding-Mac](https://github.com)**: Original upstream macOS port that laid the foundation for this project's CMake build pipeline and macOS integration.

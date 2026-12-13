@@ -48,6 +48,12 @@
 - **macOS**：下载对应芯片架构（`arm64` 或 `x86_64`）与游戏版本的 `.dmg`，打开后拖入「应用程序」文件夹即可。
 - **Windows / Linux**：解压发行压缩包，直接运行 `PathOfBuilding` 可执行文件。
 
+- **macOS**：下载对应芯片架构（`arm64` 或 `x86_64`）与游戏版本的 `.dmg`，打开后拖入「应用程序」文件夹即可。
+  > **首次打开提示**：由于发行包未使用付费 Apple 开发者证书公证，首次打开若系统提示「已损坏，无法打开」或「无法验证开发者」，请打开「终端（Terminal）」执行以下命令解除隔离属性后即可正常启动：
+  > ```bash
+  > xattr -cr "/Applications/Path of Building.app" "/Applications/Path of Building - PoE2.app" 2>/dev/null || true
+  > ```
+
 ## 致谢（Credits）
 
 - **[stevschmid/PathOfBuilding-Mac](https://github.com)**：本项目的最初上游仓库，为 macOS 移植、ANGLE/Metal 渲染集成及 CMake 构建管线奠定了重要基础。
