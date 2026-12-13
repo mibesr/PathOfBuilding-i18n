@@ -1,53 +1,59 @@
-# PathOfBuilding-Mac
+# PathOfBuilding-i18n
 
-Unofficial macOS port of Path of Building, an offline build planner for Path of Exile.
+**English** | [简体中文](README.zh-CN.md)
 
-## Features
+**PathOfBuilding-i18n** is a cross-platform (**macOS**, **Windows**, and **Linux**), multi-language edition of Path of Building supporting both **Path of Exile 1** and **Path of Exile 2**.
 
-* Faithful port of Path of Building to macOS, with a focus on performance and user experience
-* Supports both PoE 1 and PoE 2
-* Native Apple Silicon (`arm64`) and Intel (`x86_64`) support
-* Built-in multi-language localization (`简体中文`, `繁體中文`, `한국어`, `English`) with native macOS IME support
-* Uses same engine as Windows (SimpleGraphic), with Metal backend via ANGLE
-* Supports in-app updates (will update to latest version of the official PoB Lua core, i.e. passive tree etc.). The app itself is not auto-updated, but it notifies you when a new release is available.
+Originally forked from `PathOfBuilding-Mac`, this project has diverged significantly in its cross-platform architecture, custom `SimpleGraphic` engine fork, and hot-reloadable localization pipeline, and is now maintained as an **independent repository**.
 
-## System requirements
+## Key Features
 
-* macOS 11 (Big Sur) or later
-* Apple Silicon (`arm64`) or Intel (`x86_64`) Mac
+- **Cross-Platform & Multi-Architecture**: Native support for macOS (`arm64` Apple Silicon & `x86_64` Intel), Windows, and Linux.
+- **Dual-Game Support**: Supports both **PoE 1** and **PoE 2**.
+- **Built-in Multi-Language UI & Dictionaries**: Supports **English**, **简体中文**, **繁體中文**, and **한국어** with in-app language pack updates and user-extensible JSON dictionaries (`i18n/custom/`).
+- **Custom `SimpleGraphic` Engine Fork**: Native engine-level UTF-8 `OnChar` input, OS CJK font fallbacks (CoreText / Windows GDI / Fontconfig), and ANGLE/Metal rendering on macOS.
+- **Seamless In-App Updates**: Integrates language pack pre-downloading, changelog merging, and restart-free dictionary hot-reloading directly into PoB's native update flow.
 
-## Localization & Shortcuts
+## Shortcuts & Environment Overrides
 
-Press **`F2`** (or **`Ctrl+L`** / **`Cmd+L`**) inside the app to open the interactive language selector popup for **English**, **简体中文**, **繁體中文**, and **한국어**. On first selection, the matching language pack is automatically downloaded in the background and cached in your user Application Support directory.
+- **`F2` / `Ctrl+L` / `Cmd+L`**: Open the language selector popup with live download & loading progress.
+- **`F4`** *(use `Fn+F4` on macOS)*: Print real-time CPU%, memory usage, and translation cache diagnostics to the developer console (`~`).
+- **Clipboard Reverse Translation**: Automatically translates localized affixes/items back to English when pasting into trade or crafting tools.
+- **Environment Variables**:
+  - `POB_LOCALE`: Override startup language (`en`, `zh-rCN`, `zh-rTW`, `ko-KR`).
+  - `POB_GAME`: Override target game (`poe1`, `poe2`).
 
-* **`F2` / `Ctrl+L` / `Cmd+L`**: Open the language selector popup with live download & loading progress
-* **`F3`**: Check for and install the latest language pack update on demand
-* **`F4`**: Print real-time CPU%, memory usage, and translation cache diagnostics to the console (`~`)
-* **Native IME & Clipboard Support**: Includes an Objective-C FFI bridge on `GLFWContentView` for native and third-party CJK/Hangul IME UTF-8 text input, plus automatic reverse translation when pasting localized affixes.
-* **Environment Overrides**: Supports `POB_LOCALE` (`en`, `zh-rCN`, `zh-rTW`, `ko-KR`) and `POB_GAME` (`poe1`, `poe2`) to override the default startup locale and game target.
+## Legacy Passive Tree Data (`TreeData`)
 
-## Download
+To keep release packages lightweight, older passive tree versions (`TreeData`) are trimmed by default. If you import a legacy build and PoB reports missing passive tree data, you can temporarily enable the native upstream file checker via `prefs.json`:
 
-You can download the latest version from the [releases page](https://github.com/stevschmid/PathOfBuilding-Mac/releases).
+1. Close Path of Building and open your `prefs.json` configuration file:
+   - **macOS**: `~/Library/Application Support/PathOfBuildingMac/pob-i18n/prefs.json` (or `PathOfBuildingMacPoE2` for PoE 2)
+   - **Windows**: `%APPDATA%\Path of Building\pob-i18n\prefs.json` (or `Path of Building - PoE2` for PoE 2)
+   - **Linux**: `~/.local/share/Path of Building/pob-i18n/prefs.json` (or `Path of Building - PoE2` for PoE 2)
+2. Set `"debug_native_update"` to `true`:
+   ```json
+   {
+     "debug_native_update": true
+   }
+   ```
+3. Launch Path of Building, click **"Check for Update"** in the bottom-left corner, and apply the update to automatically download the missing `TreeData` files.
+4. Once completed, close the app and change `"debug_native_update"` back to `false`.
 
-* `PathOfBuilding-Mac.dmg` is the standalone app for Path of Building (Path of Exile 1).
-* `PathOfBuilding-Mac-PoE2.dmg` is the standalone app for Path of Building (Path of Exile 2).
+## Download & Installation
 
-Download, open the DMG, drag the app to your Applications folder, and launch it from there.
+Download the latest release package for your platform from the **Releases** page:
+
+- **macOS**: Open the `.dmg` (`arm64` or `x86_64`) for PoE 1 or PoE 2 and drag the app to `/Applications`.
+- **Windows / Linux**: Extract the release archive and run the `PathOfBuilding` executable.
 
 ## Credits
 
-* [PathOfBuildingCommunity](https://github.com/PathOfBuildingCommunity) for the outstanding work on the upstream project
-* [PR #98](https://github.com/PathOfBuildingCommunity/PathOfBuilding-SimpleGraphic/pull/98) by @velomeister for the Linux port that helped kickstart this project
-* [PobTools-zh](https://github.com/Hsiung-Shao/PobTools-zh) by [@Hsiung-Shao](https://github.com/Hsiung-Shao) — for the non-invasive Lua localization injection framework and multi-language dictionary datasets (MIT License).
+- **[stevschmid/PathOfBuilding-Mac](https://github.com)**: Original upstream macOS port that laid the foundation for this project's CMake build pipeline and macOS integration.
+- **[PathOfBuildingCommunity](https://github.com)**: For the official Path of Building (PoE 1 & PoE 2) Lua core and `SimpleGraphic` engine.
+- **[Hsiung-Shao/PobTools-zh](https://github.com)**: For the non-invasive Lua localization framework and community translation datasets (MIT License).
+- **[PR #98](https://github.com)** by `@velomeister`: For the cross-platform Linux/GLFW groundwork in `SimpleGraphic`.
 
-## How to file issues
+## Issues & License
 
-Please use this [repository](https://github.com/stevschmid/PathOfBuilding-Mac/issues) to report any bugs or suggest features (**do not use the official PoB repo**).
-Please include what PathOfBuilding-Mac version you are using, plus your macOS version and which port you use (PoE 1 or PoE 2).
-
-## License
-
-[MIT](https://github.com/stevschmid/PathOfBuilding-Mac/blob/master/LICENSE)
-
-For 3rd-party licenses of Path of Building, see [License.md](https://github.com/PathOfBuildingCommunity/PathOfBuilding/blob/dev/LICENSE.md).
+Because this repository is maintained independently from upstream, please report any bugs or platform-specific issues directly in this repository's **Issues** tab. Licensed under the [MIT License](LICENSE).
