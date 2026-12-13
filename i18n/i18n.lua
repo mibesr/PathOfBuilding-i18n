@@ -162,8 +162,10 @@ do
 
     if type(Paste) == "function" then
         local origPaste = Paste
+        _G.PobToolsRawPaste = origPaste
         Paste = function(...)
             local raw = origPaste(...)
+            if _G._pobSkipReversePaste then return raw end
             return (isEnabled() and type(raw) == "string" and raw:find("[\128-\255]")) and translator.reverseText(raw) or raw
         end
     end

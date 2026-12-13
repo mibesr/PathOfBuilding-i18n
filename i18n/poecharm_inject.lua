@@ -984,24 +984,57 @@ local GAME = detectGame()
 -- English, the tree backdrop is left to upstream (custom background off) --
 -- and the failure is logged, since otherwise it reads as a gap.
 local gameRules = {}
-do
-	local src = debug and debug.getinfo and debug.getinfo(1, "S").source or ""
-	local file = "inject_" .. GAME .. ".lua"
-	local chunk, err = loadfile((src:match("^@(.*[/\\])") or "") .. file)
-	local ok, rules = false, nil
-	if chunk then
-		ok, rules = pcall(chunk, { statIdsOf = statIdsOf, zhByIdOnly = zhByIdOnly, zhRaw = zhRaw, zhStatRow = zhStatRow })
-		if not ok then err = rules end
+if GAME == "poe2" then
+	function gameRules.headedRow(label)
+		local head, gap, colour, body, tail = label:match("^([^%[]-)( +)(%^%d)%[(.*)%](.*)$")
+		if not head then head, gap, body, tail = label:match("^([^%[]-)( +)%[(.*)%](.*)$"); colour = "" end
+		if not head or body == "" or head:find("%s$") then return nil end
+		local words, rest = {}, tail
+		while rest ~= "" do
+			local w, r = rest:match("^ %(([^()]*)%)(.*)$")
+			if not w then return nil end
+			words[#words + 1] = w; rest = r
+		end
+		return { head = head, gap = gap, colour = colour, body = body, words = words }
 	end
-	if ok and (rules == nil or type(rules) == "table") then
-		gameRules = rules or {}
-		log("game " .. GAME .. ": " .. file)
-	else
-		err = tostring(err or "did not return a table")
-		log("game file FAILED " .. file .. ": " .. err)
-		if type(PobToolsLogError) == "function" then
-			PobToolsLogError("inject", file .. " 沒有載入,依遊戲的規則(" .. GAME ..
-				" 下拉列逐段翻譯、天賦樹背景)沒有套用 — " .. err)
+	function gameRules.headedRowZh(p, v, modId)
+		local ids = modId and statIdsOf("mod", modId) or nil
+		if not ids then return nil end
+		local hz = ""
+		if p.head ~= "" then
+			hz = (type(v.essence) == "table" or type(v.emotion) == "table") and zhRaw(p.head) or zhByIdOnly("affixes", modId, p.head)
+			if type(hz) ~= "string" or hz == "" or hz == p.head then return nil end
+		end
+		local bz = zhStatRow(p.body, "item", ids)
+		if not bz then return nil end
+		local out = { hz, p.gap, p.colour, "[", bz, "]" }
+		for _, w in ipairs(p.words) do
+			local wz = w ~= "" and zhRaw(w) or ""
+			if w ~= "" and (type(wz) ~= "string" or wz == "" or wz == w) then return nil end
+			out[#out + 1] = " (" .. wz .. ")"
+		end
+		return table.concat(out)
+	end
+	local uniqueRadius
+	function gameRules.itemParsed(item)
+		if item.type ~= "Jewel" or item.jewelRadiusIndex or item.rarity ~= "UNIQUE" or not item.title or not item.baseName then return end
+		if not uniqueRadius then
+			uniqueRadius = {}
+			for _, list in pairs(data and data.uniques or {}) do
+				for _, raw in pairs(list) do
+					if type(raw) == "string" then
+						local t, b = raw:match("^%s*([^\r\n]-)%s*\r?\n%s*([^\r\n]-)%s*\r?\n")
+						local label
+						for l in (raw .. "\n"):gmatch("\nRadius: ([%a ]-)%s*\r?\n") do label = (label == nil or label == l) and l or false end
+						if t and b and label ~= nil then uniqueRadius[t .. "\0" .. b] = label end
+					end
+				end
+			end
+		end
+		local label = uniqueRadius[item.title .. "\0" .. item.baseName]
+		if not label or label == "Variable" then return end
+		for index, info in ipairs(data.jewelRadius or {}) do
+			if info.label == label then item.jewelRadiusIndex = index; item.jewelRadiusLabel = label; return end
 		end
 	end
 end
@@ -1346,82 +1379,220 @@ end
 
 -- Skill gem dropdown: allow CJK input + match gems by their translated name.
 PATCHES["GemSelectControl"] = function(class)
-	-- (0) every string this control draws is a gem name: the edit box shows the
-	--     gem's nameSpec and the dropdown rows show gemData.name, both read from
-	--     Gems.lua. Mark the source so gems.json wins over the merged map.
-	if not wrapDrawWithSource(class, "gems") then
-		error("GemSelectControl has no Draw to wrap")
-	end
-	-- (0b) the edit box's gem name by its id (使用者核准 2026-10-28), the same
-	--      words the list rows show (engine source patch, PobToolsGemListName).
-	--      Only what is drawn: self.buf itself stays English (search, BuildList).
-	local origDraw = class.Draw
-	class.Draw = keepArity(origDraw, function(self, ...)
-		local buf = type(self) == "table" and self.buf or nil
-		local okZ, zh = pcall(gemNameZh, buf)
-		if (not okZ or not zh) and type(buf) == "string" and buf ~= "" then
-			local okS, zhS = pcall(zhInSource, "gems", buf)
+	if not wrapDrawWithSource(class, "gems") then error("GemSelectControl has no Draw to wrap") end
+
+	local function toLocalizedGemName(name)
+		if not translateOn() or type(name) ~= "string" or name == "" or hasCJK(name) then return nil end
+		local okZ, zh = pcall(gemNameZh, name)
+		if not okZ or not zh then
+			local okS, zhS = pcall(zhInSource, "gems", name)
 			if okS and zhS then zh = zhS end
 		end
-		return withDrawMap((zh) and { [buf] = zh } or nil, origDraw, self, ...)
-	end)
-	-- (a) input: the gem box hardcodes an ASCII-only filter ("^ %a':-") and
-	--     EditControl:Insert runs text:gsub(filterPattern,"") on every typed
-	--     character, so each CJK byte was deleted on the way in -- the box could
-	--     never hold a Chinese query and (b) below never had anything to match.
-	--     Widen it after construction (main.unicode is on because the engine set
-	--     _G.utf8). Fatal when no constructor slot is found: silence here is
-	--     exactly how this went unnoticed on PoE1.
+		if type(zh) == "string" and zh ~= "" and zh ~= name then
+			return visible(zh)
+		end
+		return nil
+	end
+
+	local origGemDraw = class.Draw
+	if type(origGemDraw) == "function" then
+		class.Draw = keepArity(origGemDraw, function(self, ...)
+			if type(self) == "table" and self.hasFocus and type(self.GetPos) == "function" and type(self.GetSize) == "function" then
+				local okP, px, py = pcall(self.GetPos, self)
+				local okS, pw, ph = pcall(self.GetSize, self)
+				if okP and okS and type(PobToolsSetImeCursorRect) == "function" then
+					PobToolsSetImeCursorRect(px, py, pw, ph)
+				end
+			end
+			return origGemDraw(self, ...)
+		end)
+	end
+
 	if not wrapConstructor(class, "GemSelectControl", function(self)
-		self.pobtoolsKeepOff = true -- (0b): this box's text is meant to be drawn translated
+		self.pobtoolsKeepOff = true
+		self._isGemSelect = true
 		if main and main.unicode then
 			self.filter = "%c"
-			self.filterPattern = "[" .. self.filter .. "]"
+			self.filterPattern = "[%c]"
+			if type(self.EditControl) == "table" then
+				self.EditControl.filter = "%c"
+				self.EditControl.filterPattern = "[%c]"
+				self.EditControl._isGemSelect = true
+				self.EditControl.pobtoolsKeepOff = true
+			end
 		end
-		if traceFile then
-			log("GemSelectControl filter=" .. tostring(self.filter))
+
+		if type(self.SetText) == "function" then
+			local origSetText = self.SetText
+			self.SetText = function(ctl, text, ...)
+				local zh = toLocalizedGemName(text)
+				if zh then
+					ctl._ptSelEn = text
+					ctl._ptSelZh = zh
+					return origSetText(ctl, zh, ...)
+				end
+				ctl._ptSelEn = nil
+				ctl._ptSelZh = nil
+				return origSetText(ctl, text, ...)
+			end
 		end
-	end) then
-		error("GemSelectControl has no constructor to wrap")
+
+		local initZh = toLocalizedGemName(self.buf)
+		if initZh then
+			self._ptSelEn = self.buf
+			self._ptSelZh = initZh
+			self.buf = initZh
+			self.caret = #initZh + 1
+		end
+	end) then error("GemSelectControl has no constructor to wrap") end
+
+	local platform = require("i18n/platform/init")
+	local origGemKeyDown = class.OnKeyDown
+	if type(origGemKeyDown) == "function" then
+		class.OnKeyDown = keepArity(origGemKeyDown, function(self, key, doubleClick)
+			if self:IsShown() and self:IsEnabled() then
+				local isPaste = ((key == "v" or key == "V") and platform.isPrimaryModDown())
+					or (key == "RIGHTBUTTON" and self.Object and self.Object:IsMouseOver() and not self.disableRightClickPaste)
+				if isPaste then
+					local pasteFn = _G.PobToolsRawPaste or Paste
+					local text = type(pasteFn) == "function" and pasteFn() or nil
+					if type(text) == "string" and text ~= "" then
+						local CR, LF = string.char(13), string.char(10)
+						text = trim(text:gsub(CR .. LF, LF):gsub(CR, ""):gsub(LF, " "))
+						self.filter = "%c"
+						self.filterPattern = "[%c]"
+						if text ~= "" then
+							if self.sel and self.sel ~= self.caret then
+								self:ReplaceSel(text)
+							else
+								self:Insert(text)
+							end
+							self._ptPasteTime = GetTime and GetTime() or 0
+						end
+					end
+					return self
+				end
+			end
+			if key == "LEFTBUTTON" and self.dropped and type(self.list) == "table" and type(self.gems) == "table" then
+				local x, y = self:GetPos()
+				local width, height = self:GetSize()
+				local cursorX, cursorY = GetCursorPos()
+				local scrollBar = self.controls and self.controls.scrollBar
+				local dropHeight = (height - 4) * math.min(#self.list, 15) + 2
+				if cursorX >= x and cursorX < x + width and cursorY >= y + height and cursorY < y + height + dropHeight then
+					local offset = scrollBar and scrollBar.offset or 0
+					local idx = math.floor((cursorY - y - height + offset) / (height - 4)) + 1
+					local gemId = self.list[idx]
+					local gemData = gemId and self.gems[gemId]
+					if gemData then
+						self.dropped = false
+						self.selIndex = idx
+						self:SetText(gemData.name)
+						self:UpdateGem(false, true)
+						return self
+					end
+				end
+			end
+			return origGemKeyDown(self, key, doubleClick)
+		end)
 	end
-	-- (b) search: after POB's normal (English) build, append gems whose
-	--     translated name contains the CJK query.
-	--
-	--     Under source "gems" for the same reason the Draw wrap above is: the
-	--     merged map answers "Volatility" with 易爆 (the passive), while the row
-	--     the user is looking at says 易變輔助 out of gems.json. Matching the
-	--     unmarked lookup meant typing exactly what the dropdown showed found
-	--     nothing.
+
+	local origGemChar = class.OnChar
+	if type(origGemChar) == "function" then
+		class.OnChar = keepArity(origGemChar, function(self, key, ...)
+			if (key == "v" or key == "V") and self._ptPasteTime and GetTime and (GetTime() - self._ptPasteTime) < 80 then
+				self._ptPasteTime = nil
+				return self
+			end
+			return origGemChar(self, key, ...)
+		end)
+	end
+
+	local origSync = class.SyncSelection
+	if type(origSync) == "function" then
+		class.SyncSelection = keepArity(origSync, function(self)
+			origSync(self)
+			if self.selIndex == 0 and hasCJK(self.buf) and type(self.list) == "table" and type(self.gems) == "table" then
+				for index, gemId in ipairs(self.list) do
+					local gd = self.gems[gemId]
+					local zh = gd and gd.name and toLocalizedGemName(gd.name) or nil
+					if zh and zh == self.buf then
+						self.selIndex = index
+						if self.ScrollSelIntoView then self:ScrollSelIntoView() end
+						break
+					end
+				end
+			end
+		end)
+	end
+
+	local origUpdateGem = class.UpdateGem
+	if type(origUpdateGem) == "function" then
+		class.UpdateGem = keepArity(origUpdateGem, function(self, setText, addUndo, focusLost)
+			if hasCJK(self.buf) and type(self.list) == "table" and type(self.gems) == "table" then
+				local targetEn = (self._ptSelZh == self.buf) and self._ptSelEn or nil
+				local targetIdx = math.max(self.selIndex or 1, 1)
+				local gemId = self.list[targetIdx]
+				local enName = gemId and self.gems[gemId] and self.gems[gemId].name or nil
+				local zhName = enName and toLocalizedGemName(enName) or nil
+
+				if zhName ~= self.buf then
+					-- First try matching inside current list
+					for idx, id in ipairs(self.list) do
+						local gd = self.gems[id]
+						if gd and gd.name then
+							if (targetEn and gd.name == targetEn) or toLocalizedGemName(gd.name) == self.buf then
+								self.selIndex = idx
+								gemId, enName, zhName = id, gd.name, self.buf
+								break
+							end
+						end
+					end
+				end
+
+				-- If list was rebuilt/emptied during changeFunc, inject the matched gemId so origUpdateGem succeeds
+				if zhName ~= self.buf and targetEn then
+					for id, gd in pairs(self.gems) do
+						if gd and gd.name == targetEn then
+							self.list[1] = id
+							self.selIndex = 1
+							self.noMatches = false
+							gemId, enName, zhName = id, gd.name, self.buf
+							break
+						end
+					end
+				end
+
+				if zhName and self.buf == zhName and enName then
+					self.buf = enName
+					local ok, err = pcall(origUpdateGem, self, false, addUndo, focusLost)
+					self.buf = zhName
+					if setText then self.caret = #zhName + 1 end
+					if not ok then error(err, 0) end
+					return
+				end
+			end
+			return origUpdateGem(self, setText, addUndo, focusLost)
+		end)
+	end
+
 	local origBuild = class.BuildList
 	if origBuild then
 		local function appendCJKMatches(self, buf)
 			local q = buf:lower()
-			-- POB leaves a single "" placeholder when the English search found nothing
-			if self.noMatches or (self.list[1] == "" and #self.list == 1) then
-				self.list = {}
-			end
+			if self.noMatches or (self.list[1] == "" and #self.list == 1) then self.list = {} end
 			local seen = {}
 			for _, id in ipairs(self.list) do seen[id] = true end
 			local matchList = {}
 			for gemId, gemData in pairs(self.gems) do
 				if not seen[gemId] and gemData.name and self:FilterSupport(gemId, gemData) then
-					local ch = zhRaw(gemData.name)
-					if ch and ch:lower():find(q, 1, true) then
-						t_insert(matchList, gemId)
-						seen[gemId] = true
-					end
+					local ch = toLocalizedGemName(gemData.name) or zhRaw(gemData.name)
+					if ch and ch:lower():find(q, 1, true) then t_insert(matchList, gemId); seen[gemId] = true end
 				end
 			end
 			self:SortGemList(matchList)
-			for _, gemId in ipairs(matchList) do
-				t_insert(self.list, gemId)
-			end
-			if self.list[1] then
-				self.noMatches = false
-			else
-				self.list[1] = ""
-				self.noMatches = true
-			end
+			for _, gemId in ipairs(matchList) do t_insert(self.list, gemId) end
+			if self.list[1] then self.noMatches = false else self.list[1] = ""; self.noMatches = true end
 		end
 		class.BuildList = keepArity(origBuild, function(self, buf)
 			origBuild(self, buf)
@@ -1532,140 +1703,7 @@ PATCHES["PassiveTreeView"] = function(class)
 		end)
 	end
 
-	-- Window opacity (PobTools launcher slider, Windows): below 100% the engine
-	-- draws POB's chrome (side bar, top bar, the tree tab's bottom toolbar)
-	-- translucent. The user wants the passive tree to be the fixed layer under
-	-- that chrome, so on the tree tab the tree is drawn over the WHOLE window
-	-- instead of the tab viewport: same on-screen centre, same scale, only the
-	-- canvas grows. Input stays confined to the original viewport -- a hover or
-	-- click over the side bar must still belong to the side bar -- except while
-	-- a drag that started inside is in progress. The compare tab draws viewers
-	-- in its own panes and is left alone (build.viewMode ~= "TREE").
-	local origDraw = class.Draw
-	local origZoom = class.Zoom
-	if origDraw and origZoom then
-		-- The tree's own tiled backdrop (the layer under the nodes), drawn by us
-		-- with an alpha so a custom background image can show through it.
-		-- Upstream's copy is suppressed by setting the asset's width to -1
-		-- ("loaded, do not draw" for its `== 0` measure / `> 0` draw checks),
-		-- and put back to 0 when neither an image nor a reduced opacity is in
-		-- play. Same formula as PassiveTreeView.lua:547-555, using the
-		-- viewport and zoom the original will see.
-		-- The two games keep the backdrop differently: PoE1 in tree.assets and
-		-- pans it with the tree; PoE2 through tree:GetAssetByName("Background2")
-		-- as a static tile. Both use the `width == 0` measure / `width > 0` draw
-		-- checks; how each draws it (and its Zoom() clamp) is in inject_<game>.lua.
-		local backdrop = gameRules.treeBackdrop or {}
-		local zoomLevelMax = backdrop.zoomLevelMax or 12 -- upstream Zoom() clamp per game
-		local function treeBackdropAssets(tree)
-			if not tree then return {} end
-			if type(tree.GetAssetByName) == "function" then
-				local ok, a = pcall(tree.GetAssetByName, tree, "Background2")
-				return (ok and a) and { a } or {}
-			end
-			if not tree.assets then return {} end
-			local out = {}
-			if tree.assets.Background2 then out[#out + 1] = tree.assets.Background2 end
-			if tree.assets.Background1 then out[#out + 1] = tree.assets.Background1 end
-			return out
-		end
-		local bgMeasured = setmetatable({}, { __mode = "k" })
-		local function drawTreeBackdrop(self, build, vp, alpha)
-			local tree = build and build.spec and build.spec.tree
-			local bg = treeBackdropAssets(tree)[1]
-			if not bg or not bg.handle or alpha <= 0 or not backdrop.draw then return end
-			local m = bgMeasured[bg]
-			if not m then
-				local w, h = bg.handle:ImageSize()
-				m = { w = w or 0, h = h or 0 }
-				bgMeasured[bg] = m
-			end
-			if m.w <= 0 then return end
-			if not m.logged then
-				m.logged = true
-				log(string.format("tree backdrop: own draw, image %dx%d alpha=%.2f game=%s", m.w, m.h, alpha, GAME))
-			end
-			SetDrawColor(1, 1, 1, alpha)
-			backdrop.draw(self, tree, bg, m, vp)
-			SetDrawColor(1, 1, 1)
-		end
-		class.Draw = keepArity(origDraw, function(self, build, viewPort, inputEvents)
-			local bgPath, _, _, treeBg = "", 50, 0, 100
-			if type(PobToolsBackground) == "function" then bgPath, _, _, treeBg = PobToolsBackground() end
-			bgPath = bgPath or ""
-			treeBg = tonumber(treeBg) or 100
-			-- No game rules file = nothing of ours to draw it with: leave upstream's.
-			local ownBackdrop = backdrop.draw ~= nil and ((bgPath ~= "") or (treeBg < 100))
-			local tree = build and build.spec and build.spec.tree
-			for _, a in ipairs(treeBackdropAssets(tree)) do
-				if ownBackdrop then a.width = -1
-				elseif a.width == -1 then a.width = 0 end
-			end
-			local pct = type(PobToolsWindowOpacity) == "function" and PobToolsWindowOpacity() or 100
-			if not pct or pct >= 100 or not viewPort or not build or build.viewMode ~= "TREE" then
-				if ownBackdrop and viewPort then
-					self.zoomX = self.zoomX or 0
-					self.zoomY = self.zoomY or 0
-					local okB, errB = pcall(drawTreeBackdrop, self, build, viewPort, treeBg / 100)
-					if not okB and not self._ptBackdropErr then
-						self._ptBackdropErr = true
-						log("tree backdrop draw failed: " .. tostring(errB))
-						if type(PobToolsLogError) == "function" then PobToolsLogError("background", "天賦樹底圖繪製失敗：" .. tostring(errB)) end
-					end
-				end
-				return origDraw(self, build, viewPort, inputEvents)
-			end
-			local screenW, screenH = GetScreenSize()
-			local full = { x = 0, y = 0, width = screenW, height = screenH }
-			local dx = (viewPort.x + viewPort.width / 2) - screenW / 2
-			local dy = (viewPort.y + viewPort.height / 2) - screenH / 2
-			local k = math.min(viewPort.width, viewPort.height) / math.min(screenW, screenH)
-			self.zoomX = (self.zoomX or 0) + dx
-			self.zoomY = (self.zoomY or 0) + dy
-			self.zoom = 1.2 ^ self.zoomLevel * k
-			self._ptExpandK = k
-			local realGetCursorPos = GetCursorPos
-			GetCursorPos = function()
-				local x, y = realGetCursorPos()
-				if self.dragX then return x, y end
-				if x >= viewPort.x and x < viewPort.x + viewPort.width
-				   and y >= viewPort.y and y < viewPort.y + viewPort.height then
-					return x, y
-				end
-				return -1, -1
-			end
-			if ownBackdrop then
-				local okB, errB = pcall(drawTreeBackdrop, self, build, full, treeBg / 100)
-				if not okB and not self._ptBackdropErr then
-					self._ptBackdropErr = true
-					log("tree backdrop draw failed: " .. tostring(errB))
-					if type(PobToolsLogError) == "function" then PobToolsLogError("background", "天賦樹底圖繪製失敗：" .. tostring(errB)) end
-				end
-			end
-			local ok, err = pcall(origDraw, self, build, full, inputEvents)
-			GetCursorPos = realGetCursorPos
-			self._ptExpandK = nil
-			self.zoomX = self.zoomX - dx
-			self.zoomY = self.zoomY - dy
-			self.zoom = 1.2 ^ self.zoomLevel
-			if not ok then error(err, 0) end
-		end)
-		class.Zoom = keepArity(origZoom, function(self, level, viewPort)
-			local k = self._ptExpandK
-			if not k then return origZoom(self, level, viewPort) end
-			-- upstream Zoom() (PassiveTreeView.lua:1307) with the scale factor
-			-- kept; the original would drop it and the tree would jump for a frame.
-			self.zoomLevel = math.max(0, math.min(zoomLevelMax, self.zoomLevel + level))
-			local oldZoom = self.zoom
-			self.zoom = 1.2 ^ self.zoomLevel * k
-			local factor = self.zoom / oldZoom
-			local cursorX, cursorY = GetCursorPos()
-			local relX = cursorX - viewPort.x - viewPort.width / 2
-			local relY = cursorY - viewPort.y - viewPort.height / 2
-			self.zoomX = relX + (self.zoomX - relX) * factor
-			self.zoomY = relY + (self.zoomY - relY) * factor
-		end)
-	end
+
 end
 
 -- Anoint popup (NotableDBControl): match the CJK query against the translated
@@ -2412,56 +2450,44 @@ end
 -- Leave one byte of the character upstream is about to cut into for it to
 -- remove. With Ctrl held upstream first walks over the whitespace next to the
 -- caret (same walk here), so the byte it ends on is further away.
-local function trimCharForDelete(self, key)
-	local buf, caret = self.buf, self.caret
-	if type(buf) ~= "string" or type(caret) ~= "number" then return end
-	local function cont(i)
-		local b = buf:byte(i)
-		return b and b >= 0x80 and b < 0xC0
+-- Pure UTF-8 character boundary helpers (no upstream single-byte workarounds)
+local function utf8PrevOffset(buf, idx)
+	if idx <= 1 then return 1 end
+	local i = idx - 1
+	while i > 1 and (buf:byte(i) or 0) >= 0x80 and (buf:byte(i) or 0) < 0xC0 do
+		i = i - 1
 	end
-	local ctrl, len = IsKeyDown("CTRL"), 1
-	if key == "BACK" then
-		while ctrl and caret - len > 1 and buf:sub(caret - len, caret - len):match("%s")
-			and not buf:sub(caret - len - 1, caret - len - 1):match("\n") do
-			len = len + 1
-		end
-		local last = caret - len
-		local i = last
-		while i > 1 and last - i < 3 and cont(i) do i = i - 1 end
-		if i < last and (buf:byte(i) or 0) >= 0xC0 then
-			self.buf = buf:sub(1, i - 1) .. buf:sub(last)
-			self.caret = caret - (last - i)
-		end
-	else
-		while ctrl and caret + len <= #buf and buf:sub(caret + len - 1, caret + len - 1):match("%s")
-			and not buf:sub(caret + len, caret + len):match("\n") do
-			len = len + 1
-		end
-		local last = caret + len - 1
-		if (buf:byte(last) or 0) >= 0xC0 then
-			local j = last + 1
-			while j - last < 4 and cont(j) do j = j + 1 end
-			self.buf = buf:sub(1, last) .. buf:sub(j)
-		end
+	return i
+end
+
+local function utf8NextOffset(buf, idx)
+	local n = #buf
+	if idx > n then return n + 1 end
+	local i = idx + 1
+	while i <= n and (buf:byte(i) or 0) >= 0x80 and (buf:byte(i) or 0) < 0xC0 do
+		i = i + 1
+	end
+	return i
+end
+
+local function snapCaretToUtf8(self)
+	local buf, c = self.buf, self.caret
+	if type(buf) ~= "string" or type(c) ~= "number" or c <= 1 or c > #buf then return end
+	local b = buf:byte(c)
+	if b and b >= 0x80 and b < 0xC0 then
+		local l, r = utf8PrevOffset(buf, c), utf8NextOffset(buf, c)
+		self.caret = ((c - l) <= (r - c)) and l or r
 	end
 end
 
 PATCHES["EditControl"] = function(class)
 	local upstream = class.OnKeyDown
 	if not upstream then error("EditControl has no OnKeyDown to wrap") end
-	local function orig(self, key, doubleClick)
-		-- same guards as upstream's first lines: a hidden / disabled box, or a key
-		-- that goes to the control under the mouse, edits nothing
-		if (key == "BACK" or key == "DELETE") and not (self.sel and self.sel ~= self.caret)
-			and self:IsShown() and self:IsEnabled() then
-			local over = self:GetMouseOverControl()
-			if not (over and over.OnKeyDown) then trimCharForDelete(self, key) end
-		end
-		return withKeepScope(editKeepList(self), upstream, self, key, doubleClick)
-	end
 	local origDraw = class.Draw
 	if not origDraw then error("EditControl has no Draw to wrap") end
-	class.Draw = keepArity(origDraw, function(self, ...)
+	local platform = require("i18n/platform/init")
+
+	class.Draw = function(self, ...)
 		if type(self) == "table" and self.hasFocus and type(self.GetPos) == "function" and type(self.GetSize) == "function" then
 			local okP, px, py = pcall(self.GetPos, self)
 			local okS, pw, ph = pcall(self.GetSize, self)
@@ -2470,56 +2496,103 @@ PATCHES["EditControl"] = function(class)
 			end
 		end
 		return withKeepScope(editKeepList(self), origDraw, self, ...)
-	end)
-	class.OnKeyDown = keepArity(upstream, function(self, key, doubleClick)
-		-- same condition as upstream; disableRightClickPaste exists in PoE2 only
-		-- (nil in PoE1, so the extra test is harmless there)
-		local modDown = IsKeyDown("CTRL") or (pcall(IsKeyDown, "LMETA") and IsKeyDown("LMETA")) or (pcall(IsKeyDown, "RMETA") and IsKeyDown("RMETA"))
-		local paste = (key == "v" and modDown)
-			or (key == "RIGHTBUTTON" and self.Object:IsMouseOver() and not self.disableRightClickPaste)
-		if not paste then
-			return orig(self, key, doubleClick)
+	end
+
+	class.OnKeyDown = function(self, key, doubleClick)
+		if not self:IsShown() or not self:IsEnabled() then return end
+		local over = self:GetMouseOverControl()
+		if over and over.OnKeyDown then
+			self.selControl = over
+			return over:OnKeyDown(key) and self
 		end
-		-- same guards as the original, in the same order
-		if not self:IsShown() or not self:IsEnabled() then
-			return
-		end
-		local mOverControl = self:GetMouseOverControl()
-		if mOverControl and mOverControl.OnKeyDown then
-			self.selControl = mOverControl
-			return mOverControl:OnKeyDown(key) and self
-		else
-			self.selControl = nil
-		end
-		local text = Paste()
-		if traceFile then
-			log(string.format("EditControl paste key=%s filter=%s pasteFilter=%s bytes=%s", tostring(key),
-				tostring(self.filter), tostring(self.pasteFilter ~= nil),
-				text and (text:gsub(".", function(c) return string.format("%02X ", c:byte()) end)) or "nil"))
-		end
-		if text then
-			if self.pasteFilter then
-				text = self.pasteFilter(text)
+		self.selControl = nil
+
+		local modDown = platform.isPrimaryModDown()
+		local isPaste = ((key == "v" or key == "V") and modDown)
+			or (key == "RIGHTBUTTON" and self.Object and self.Object:IsMouseOver() and not self.disableRightClickPaste)
+
+		if isPaste then
+			local pasteFn = (self._isGemSelect and _G.PobToolsRawPaste) or Paste
+			local text = type(pasteFn) == "function" and pasteFn() or nil
+			if type(text) == "string" and text ~= "" then
+				local CR,LF=string.char(13),string.char(10); text=text:gsub(CR..LF,LF):gsub(CR,""); if not self.lineHeight then text=trim(text:gsub(LF," ")) end
+				if self.pasteFilter then text = self.pasteFilter(text) end
+				if text and text ~= "" then
+					if self.sel and self.sel ~= self.caret then self:ReplaceSel(text) else self:Insert(text) end
+				end
 			end
-			-- upstream: text = text:gsub("[\128-\255]", "?")  -- deliberately dropped
-			if self.sel and self.sel ~= self.caret then
-				self:ReplaceSel(text)
-			else
-				self:Insert(text)
+			return self
+		end
+
+		-- Handle single-character UTF-8 BACK / DELETE / LEFT / RIGHT directly without single-byte splitting
+		local hasSel = self.sel and self.sel ~= self.caret
+		if not hasSel and not modDown and type(self.buf) == "string" then
+			snapCaretToUtf8(self)
+			if key == "BACK" and self.caret > 1 then
+
+				local prev = utf8PrevOffset(self.buf, self.caret)
+
+				self.buf = self.buf:sub(1, prev - 1) .. self.buf:sub(self.caret)
+
+				self.caret = prev
+
+				self.sel = nil
+
+				if self.ScrollCaretIntoView then self:ScrollCaretIntoView() end
+
+				self.blinkStart = GetTime and GetTime() or self.blinkStart
+
+				if self.changeFunc then self.changeFunc(self.buf) end
+
+				if self.AddUndoState then self:AddUndoState() end
+
+				return self
+
+			elseif key == "DELETE" and self.caret <= #self.buf then
+
+				local nxt = utf8NextOffset(self.buf, self.caret)
+
+				self.buf = self.buf:sub(1, self.caret - 1) .. self.buf:sub(nxt)
+
+				self.sel = nil
+
+				self.blinkStart = GetTime and GetTime() or self.blinkStart
+
+				if self.changeFunc then self.changeFunc(self.buf) end
+
+				if self.AddUndoState then self:AddUndoState() end
+
+				return self
+
+			elseif key == "LEFT" and not IsKeyDown("SHIFT") and self.caret > 1 then
+
+				self.caret = utf8PrevOffset(self.buf, self.caret)
+
+				self.sel = nil
+
+				return self
+
+			elseif key == "RIGHT" and not IsKeyDown("SHIFT") and self.caret <= #self.buf then
+
+				self.caret = utf8NextOffset(self.buf, self.caret)
+
+				self.sel = nil
+
+				return self
+
 			end
 		end
-		return self
-	end)
-	-- Subclasses (ResizableEditControl, GemSelectControl) inherit through a
-	-- CACHING __index (Common.lua newClass): the first lookup copies the parent
-	-- method into the subclass table, so a subclass that already resolved
-	-- OnKeyDown would keep the old one. Swap those copies too.
+
+		local res = withKeepScope(editKeepList(self), upstream, self, key, doubleClick)
+		if key == "LEFTBUTTON" then snapCaretToUtf8(self) end
+		return res
+	end
+
 	for _, other in pairs(common.classes) do
-		if other ~= class and rawget(other, "OnKeyDown") == upstream then
-			other.OnKeyDown = class.OnKeyDown
-		end
-		if other ~= class and rawget(other, "Draw") == origDraw then
-			other.Draw = class.Draw
+		if other ~= class and rawget(other, "OnKeyDown") == upstream then other.OnKeyDown = class.OnKeyDown end
+		if other ~= class and rawget(other, "Draw") == origDraw then other.Draw = class.Draw end
+		if type(other.EditControl) == "table" and other.EditControl.OnKeyDown == upstream then
+			other.EditControl.OnKeyDown = class.OnKeyDown
 		end
 	end
 end
@@ -3203,152 +3276,6 @@ local function applyPatch(name, class)
 	end
 end
 
--- Custom background image (PobTools launcher: 背景圖片 / 背景亮度). `main` is a
--- plain global table, not a class, so it is patched here rather than through
--- PATCHES. POB draws its striped backdrop from main:DrawBackground(viewPort),
--- sub-layer -100, once over the whole window (Build.lua) and once per tab
--- viewport; both calls are replaced by the same image, mapped to the WHOLE
--- window and cropped to the viewport given, so the two paint seamlessly.
-local bgState = { path = nil, handle = nil, w = 0, h = 0, failed = nil }
--- Draws the configured image over `viewPort` (window coordinates), mapped to
--- the whole window (cover crop). Returns false when there is no usable image.
-local function drawBackgroundImage(viewPort)
-	local path, bright = PobToolsBackground()
-	if not path or path == "" or not viewPort then
-		bgState.path, bgState.handle = nil, nil
-		return false
-	end
-	if bgState.path ~= path then
-			bgState.path, bgState.handle, bgState.w, bgState.h = path, nil, 0, 0
-			local h = NewImageHandle()
-			h:Load(path, "CLAMP")
-			if h:IsValid() then
-				local w, hh = h:ImageSize()
-				if w and hh and w > 0 and hh > 0 then
-					bgState.handle, bgState.w, bgState.h = h, w, hh
-				end
-			end
-			log(string.format("background image %s: valid=%s size=%sx%s", tostring(path),
-				tostring(h:IsValid()), tostring(bgState.w), tostring(bgState.h)))
-			if not bgState.handle and bgState.failed ~= path then
-				bgState.failed = path
-				if type(PobToolsLogError) == "function" then
-					PobToolsLogError("background", "背景圖片載入失敗，改用內建底圖：" .. tostring(path))
-				end
-			end
-		end
-	if not bgState.handle then return false end
-	local screenW, screenH = GetScreenSize()
-	if not screenW or screenW <= 0 or screenH <= 0 then return false end
-	-- cover: scale the image so it fills the window, crop the overflow
-	local scale = math.max(screenW / bgState.w, screenH / bgState.h)
-	local drawW, drawH = bgState.w * scale, bgState.h * scale
-	local offX, offY = (screenW - drawW) / 2, (screenH - drawH) / 2
-	local u0 = (viewPort.x - offX) / drawW
-	local v0 = (viewPort.y - offY) / drawH
-	local u1 = (viewPort.x + viewPort.width - offX) / drawW
-	local v1 = (viewPort.y + viewPort.height - offY) / drawH
-	local b = math.max(0, math.min(100, tonumber(bright) or 50)) / 100
-	SetDrawLayer(nil, -100)
-	SetDrawColor(b, b, b)
-	DrawImage(bgState.handle, viewPort.x, viewPort.y, viewPort.width, viewPort.height, u0, v0, u1, v1)
-	SetDrawColor(1, 1, 1)
-	SetDrawLayer(nil, 0)
-	return true
-end
-
-local function patchMainBackground()
-	if applied.__mainBackground or type(main) ~= "table" or type(main.DrawBackground) ~= "function" then return end
-	if type(PobToolsBackground) ~= "function" then return end
-	applied.__mainBackground = true
-	-- 1. The per-tab / conversion-screen call: with an image configured the
-	--    whole-window pass below already covers the viewport, so this becomes
-	--    a no-op; without one it is upstream's striped backdrop as before.
-	local orig = main.DrawBackground
-	main.DrawBackground = keepArity(orig, function(self, viewPort)
-		local path = PobToolsBackground()
-		if path and path ~= "" and bgState.handle and bgState.path == path then return end
-		if path and path ~= "" and drawBackgroundImage(viewPort) then return end
-		return orig(self, viewPort)
-	end)
-	-- 2. The whole-window pass. Upstream only paints its backdrop per tab
-	--    viewport (and never on the tree tab, which has its own), so nothing
-	--    would show under the side bar / top bar / tree otherwise: paint the
-	--    image over the full window at the start of every BUILD frame.
-	local bm = main.modes and main.modes.BUILD
-	if bm and type(bm.OnFrame) == "function" then
-		local origOnFrame = bm.OnFrame
-		bm.OnFrame = keepArity(origOnFrame, function(self, ...)
-			local screenW, screenH = GetScreenSize()
-			if screenW and screenW > 0 then
-				pcall(drawBackgroundImage, { x = 0, y = 0, width = screenW, height = screenH })
-			end
-			return origOnFrame(self, ...)
-		end)
-		log("patched main.DrawBackground + BUILD.OnFrame (custom background image)")
-	else
-		log("patched main.DrawBackground (custom background image; BUILD mode not found, no whole-window pass)")
-	end
-end
-
--- Performance log (launcher: 效能診斷記錄; engine: host/perf_log.h). Only when
--- it is on: each tab's Draw, the build recalculation and both modes' OnFrame
--- are timed and reported by name, so the log can say "the Items tab spends
--- 9 ms a frame" instead of just "Lua is slow". Wrapping is plain and
--- transparent: arguments and every return value pass through untouched.
--- A class or method this POB does not have is noted once in the log and
--- skipped -- a renamed tab must never break POB, only lose its label.
-local perfOn = type(PobToolsPerfEnabled) == "function" and PobToolsPerfEnabled()
-local perfWrapped = {}
-local PERF_DRAW = {
-	TreeTab = "tree", PassiveTreeView = "tree_view", ItemsTab = "items", SkillsTab = "skills",
-	CalcsTab = "calcs", ConfigTab = "config", NotesTab = "notes", PartyTab = "party", ImportTab = "import",
-}
-local function perfWrap(owner, method, label, onDone)
-	local orig = owner[method]
-	if type(orig) ~= "function" then return false end
-	owner[method] = keepArity(orig, function(...)
-		local t0 = PobToolsPerfNow()
-		local r = { orig(...) }
-		local ms = PobToolsPerfNow() - t0
-		PobToolsPerfMark(label, ms)
-		if onDone then onDone(ms) end
-		return unpack(r, 1, table.maxn(r))
-	end)
-	return true
-end
-local function perfApplyAll()
-	if not perfOn then return end
-	for cls, label in pairs(PERF_DRAW) do
-		if not perfWrapped[cls] and common.classes[cls] then
-			perfWrapped[cls] = true
-			if not perfWrap(common.classes[cls], "Draw", label) then
-				PobToolsPerfEvent("perf: " .. cls .. ".Draw not found, its time stays inside lua")
-			end
-		end
-	end
-	if not perfWrapped.BuildOutput and common.classes.CalcsTab then
-		perfWrapped.BuildOutput = true
-		perfWrap(common.classes.CalcsTab, "BuildOutput", "recalc", function(ms)
-			if ms >= 20 then PobToolsPerfEvent(string.format("build recalculated in %.0f ms", ms)) end
-		end)
-	end
-	if type(main) == "table" and type(main.modes) == "table" then
-		for mode, label in pairs({ LIST = "list_frame", BUILD = "build_frame" }) do
-			local key = "mode:" .. mode
-			if not perfWrapped[key] and type(main.modes[mode]) == "table" then
-				perfWrapped[key] = true
-				perfWrap(main.modes[mode], "OnFrame", label)
-				if mode == "BUILD" then
-					perfWrap(main.modes[mode], "Init", "build_load", function(ms)
-						PobToolsPerfEvent(string.format("build opened in %.0f ms", ms))
-					end)
-				end
-			end
-		end
-	end
-end
-
 -- ===== gem tooltips (Classes/GemTooltip) =====
 -- GemTooltip is a module table, not a newClass class, so PATCHES never sees
 -- it: PoE1 gets it with require("Classes.GemTooltip") (one cached table),
@@ -3678,16 +3605,10 @@ local function tryApplyAll()
 			applyPatch(name, common.classes[name])
 		end
 	end
-	local ok, err = pcall(patchMainBackground)
-	if not ok then log("patch FAILED main.DrawBackground: " .. tostring(err)) end
 	local okW, errW = pcall(patchMainWrapString)
 	if not okW then log("patch FAILED main.WrapString: " .. tostring(errW)) end
 	local okA, errA = pcall(patchBuildAscendDrop)
 	if not okA then log("patch FAILED BUILD.Init: " .. tostring(errA)) end
-	if perfOn then
-		local pok, perr = pcall(perfApplyAll)
-		if not pok then log("perf wrap FAILED: " .. tostring(perr)) end
-	end
 end
 
 tryApplyAll() -- classes already loaded at injection time

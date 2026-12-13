@@ -71,4 +71,17 @@ function M.setImeCursorRect(x, y, w, h)
     end
 end
 
+
+function M.isPrimaryModDown()
+    if type(IsKeyDown) ~= "function" then return false end
+    local keys = M.IS_MAC
+        and { "LMETA", "RMETA", "LSUPER", "RSUPER", "SUPER", "CMD", "CTRL" }
+        or { "CTRL" }
+    for _, k in ipairs(keys) do
+        local ok, down = pcall(IsKeyDown, k)
+        if ok and down then return true end
+    end
+    return false
+end
+
 return M
