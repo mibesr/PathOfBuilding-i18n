@@ -74,7 +74,7 @@ translator.init(ctx)
 updater.init(ctx)
 ui.init(ctx)
 
--- Public PobTools-zh contract APIs consumed by poecharm_inject.lua
+-- Public PobTools-zh contract APIs consumed by i18n/ui_controls.lua & i18n/ui_tooltips.lua
 function PobToolsTranslateId(source, id, en) return translator.translateId(source, id, en) end
 function PobToolsTranslateStat(line, c, ids) return translator.translateStat(line, c, ids) end
 function PobToolsTranslateStatRow(row, c, ids) return translator.translateStatRow(row, c, ids) end
@@ -234,11 +234,13 @@ function M.onAfterLaunch()
         launch.OnInit = function(self, ...)
             origOnInit(self, ...)
             updater.installHooks()
-            local chunk, err = loadfile("i18n/poecharm_inject.lua")
-            if chunk then
-                local ok, runErr = pcall(chunk)
-                if not ok then log("poecharm_inject.lua runtime error: " .. tostring(runErr)) end
-            else log("poecharm_inject.lua not loaded: " .. tostring(err)) end
+            local okInj, injectMod = pcall(require, "i18n/inject")
+            if okInj and type(injectMod) == "table" then
+                local okRun, runErr = pcall(injectMod.install)
+                if not okRun then log("inject.install error: " .. tostring(runErr)) end
+            else
+                log("i18n/inject.lua not loaded: " .. tostring(injectMod))
+            end
             if isEnabled() then
                 if hasLocaleData(prefs.locale) then updater.queryLatestRelease(nil)
                 else updater.downloadAndSwitchLocale(prefs.locale, false) end

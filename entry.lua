@@ -30,7 +30,7 @@ end
 -- 3. Hand off to upstream Launch.lua
 dofile("Launch.lua")
 
--- 4. Hook post-launch callbacks (OnFrame, OnKeyDown, OnInit, poecharm_inject)
+-- 4. Hook post-launch callbacks (OnFrame, OnKeyDown, OnInit, modular i18n/inject)
 if _i18n_ok and type(_i18n_bridge) == "table" and type(_i18n_bridge.onAfterLaunch) == "function" then
     pcall(_i18n_bridge.onAfterLaunch)
 end

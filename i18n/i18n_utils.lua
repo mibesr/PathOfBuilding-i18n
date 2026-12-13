@@ -53,13 +53,7 @@ function M.ensureDir(path)
 end
 
 function M.isPrimaryModDown()
-    if type(IsKeyDown) ~= "function" then return false end
-    if M.IS_MAC then
-        return (pcall(IsKeyDown, "LMETA") and IsKeyDown("LMETA"))
-            or (pcall(IsKeyDown, "RMETA") and IsKeyDown("RMETA"))
-            or IsKeyDown("CTRL")
-    end
-    return IsKeyDown("CTRL")
+    return platform.isPrimaryModDown()
 end
 
 function M.stripColors(text)
@@ -285,6 +279,135 @@ function M.writeJsonFile(path, tbl)
     f:write(dkjson.encode(tbl, { indent = true }))
     f:close()
     return true
+end
+
+local CJK_CHAR = "[\227-\233\239][\128-\191][\128-\191]"
+local UTF8_CHAR = "^[%z\1-\127\194-\244][\128-\191]*"
+local NO_LINE_START = {}
+for _, ch in ipairs({ "，", "。", "、", "；", "：", "！", "？", "）", "」", "』", "】", "》", "…", "’", "”",
+    "%", ")", "]", ":", ",", ".", ";", "!", "?" }) do NO_LINE_START[ch] = true end
+
+function M.hasCJK(s)
+    return type(s) == "string" and s:find("[\128-\255]") ~= nil
+end
+
+function M.trim(s)
+    return type(s) == "string" and (s:gsub("^%s+", ""):gsub("%s+$", "")) or ""
+end
+
+function M.visible(text)
+    if text == nil then return nil end
+    if type(StripEscapes) == "function" then return StripEscapes(text) end
+    return text
+end
+
+function M.splitLeadColour(text)
+    local i = 1
+    while true do
+        local e = text:match("^%^x%x%x%x%x%x%x()", i) or text:match("^%^%d()", i)
+        if not e then break end
+        i = e
+    end
+    return text:sub(1, i - 1), text:sub(i)
+end
+
+function M.splitNoteTail(s)
+    local note = type(main) == "table" and main.notSupportedTooltipText or nil
+    if type(note) == "string" and note ~= "" and #s > #note and s:sub(-#note) == note then
+        return s:sub(1, #s - #note), note
+    end
+    return s, ""
+end
+
+local function isColourCode(u)
+    return u:find("^%^x%x%x%x%x%x%x$") ~= nil or u:find("^%^%d$") ~= nil
+end
+
+local function isBlankUnit(u)
+    return isColourCode(u) or u:find("^%s") ~= nil
+end
+
+local unitWidths = {}
+function M.wrapCJK(out, str, height, width)
+    local base = DrawStringWidth(height, "VAR", "一")
+    local widths = unitWidths[height]
+    if not widths or widths[1] ~= base then widths = { base }; unitWidths[height] = widths end
+    local function widthOf(u)
+        local w = widths[u]
+        if not w then w = DrawStringWidth(height, "VAR", "一" .. u .. "一") - 2 * base; widths[u] = w end
+        return w
+    end
+    local line, lineW, visibleCount = {}, 0, 0
+    local firstOut = #out
+    local function flush(carry)
+        for k = #line, 1, -1 do
+            if not isBlankUnit(line[k]) then break end
+            if not isColourCode(line[k]) then table.remove(line, k) end
+        end
+        out[#out + 1] = table.concat(line)
+        line, lineW, visibleCount = carry or {}, 0, 0
+        for _, u in ipairs(line) do
+            if not isColourCode(u) then lineW = lineW + widthOf(u) end
+            if not isBlankUnit(u) then visibleCount = visibleCount + 1 end
+        end
+    end
+    local i, n = 1, #str
+    while i <= n do
+        local u = str:match("^%^x%x%x%x%x%x%x", i) or str:match("^%^%d", i)
+        if u then
+            line[#line + 1] = u
+        else
+            u = str:match("^%s+", i)
+            if u then
+                local _, newlines = u:gsub("\n", "")
+                if newlines > 0 then
+                    for _ = 1, newlines do flush() end
+                elseif visibleCount > 0 or #out == firstOut then
+                    line[#line + 1] = u
+                    lineW = lineW + widthOf(u)
+                end
+            else
+                u = str:match("^" .. CJK_CHAR, i)
+                if not u then
+                    local j = i
+                    repeat
+                        j = j + #(str:match(UTF8_CHAR, j) or str:sub(j, j))
+                    until j > n or str:find("^%s", j) or str:find("^" .. CJK_CHAR, j)
+                        or str:find("^%^x%x%x%x%x%x%x", j) or str:find("^%^%d", j)
+                    u = str:sub(i, j - 1)
+                end
+                local w = widthOf(u)
+                if visibleCount > 0 and lineW + w > width then
+                    local carry, hang
+                    if NO_LINE_START[u:match(UTF8_CHAR)] then
+                        local k = #line
+                        while k >= 1 and (isBlankUnit(line[k]) or NO_LINE_START[line[k]:match(UTF8_CHAR)]) do k = k - 1 end
+                        hang = true
+                        for m = 1, k - 1 do
+                            if not isBlankUnit(line[m]) then hang = false break end
+                        end
+                        if not hang then
+                            while k > 1 and isColourCode(line[k - 1]) do k = k - 1 end
+                            carry = {}
+                            for m = k, #line do carry[#carry + 1] = line[m] end
+                            for m = #line, k, -1 do line[m] = nil end
+                        end
+                    end
+                    if not hang then flush(carry) end
+                end
+                line[#line + 1] = u
+                lineW = lineW + w
+                visibleCount = visibleCount + 1
+            end
+        end
+        i = i + #u
+    end
+    if visibleCount == 0 and #out > 0 then
+        out[#out] = out[#out] .. table.concat(line)
+    else
+        flush()
+    end
+    return out
 end
 
 return M
