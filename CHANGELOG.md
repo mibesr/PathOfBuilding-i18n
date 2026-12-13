@@ -15,6 +15,7 @@
   - Added `--list-versions`, `--upgrade[=<version>]`, `--sync-i18n`, `--keep-trees=<N>`, and `--clean` CLI options
   - Unified `.github/workflows` (`_build.yml` and `update-submodules.yml`) to share `build-local.sh` and automatically sync upstream `PobTools-zh` injection scripts (`poecharm_inject.lua`, `inject_poe1.lua`, `inject_poe2.lua`)
   - Extracted `SimpleGraphic` macOS modifications into a clean, CRLF-preserving patch (`macos/patches/simplegraphic-macos.patch`)
+
 ## mac-v0.1.4 (2026-08-31)
 
 - Update LuaJIT to the 2026-07-20 v2.1 head (matches upstream SimpleGraphic), adding the compound
