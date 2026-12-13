@@ -2,7 +2,7 @@
 local dkjson = require("dkjson")
 local utils = require("i18n/i18n_utils")
 
-local PROTO, HOST, PACK_REPO, DEFAULT_DATA_NUM = "https", "github.com", "Hsiung-Shao/PobTools-zh", 28
+local PROTO, HOST, PACK_REPO, DEFAULT_DATA_NUM = "https", "github.com", "Hsiung-Shao/PobTools-zh", 30
 
 local M = {}
 

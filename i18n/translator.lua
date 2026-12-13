@@ -392,8 +392,7 @@ local function translateSegment(english)
                 if any then trBase = table.concat(parts, ", ") end
             end
             local sufTrim = suffix:sub(2)
-            local STATUS_FALLBACK = { ["(Active)"] = "(已激活)", ["(Forced Active)"] = "(强制激活)", ["(Disabled)"] = "(已禁用)", ["(FullDPS)"] = "(FullDPS)" }
-            local trSuf = translateAtom(suffix) or translateAtom(sufTrim) or STATUS_FALLBACK[sufTrim]
+            local trSuf = translateAtom(suffix) or translateAtom(sufTrim)
             if trBase or trSuf then
                 local finalSuf = trSuf and (trSuf:sub(1, 1) == " " and trSuf or (" " .. trSuf)) or suffix
                 return (trBase or base) .. finalSuf
