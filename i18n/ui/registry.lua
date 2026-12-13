@@ -1,7 +1,9 @@
--- i18n/inject.lua: Lightweight class & module patch coordinator for PoB CJK UI and tooltips.
-local controls = require("i18n/ui_controls")
-local lists = require("i18n/ui_lists")
-local tooltips = require("i18n/ui_tooltips")
+-- i18n/ui/registry.lua: Layered UI & domain tooltip patch coordinator.
+local controls = require("i18n/ui/controls")
+local lists = require("i18n/ui/lists")
+local tooltipCore = require("i18n/ui/tooltip_core")
+local tooltipPassive = require("i18n/ui/tooltip_passive")
+local tooltipItem = require("i18n/ui/tooltip_item")
 
 local M = {}
 
@@ -34,13 +36,28 @@ local function wrapDrawWithSource(class, name)
     return true
 end
 
+local domainHooks = {
+    handleFlavourLine = tooltipItem.handleFlavourLine,
+    tooltipLineSource = tooltipItem.tooltipLineSource,
+    translateAffixLine = tooltipItem.translateAffixLine,
+    translateSplitTitle = tooltipItem.translateSplitTitle,
+    translateGemLine = tooltipItem.translateGemLine,
+    translateNodeNameLine = tooltipPassive.translateNodeNameLine,
+    translateAllocatesLine = tooltipPassive.translateAllocatesLine,
+    zhByStatIds = tooltipPassive.zhByStatIds,
+    nodeNameZh = tooltipPassive.nodeNameZh,
+    zhReplaced = tooltipPassive.zhReplaced,
+}
+
 function M.install()
     if type(common) ~= "table" or type(common.classes) ~= "table" then return end
 
     local PATCHES = {}
     controls.register(PATCHES, wrapConstructor, wrapDrawWithSource)
-    lists.register(PATCHES, tooltips)
-    tooltips.register(PATCHES, wrapConstructor, wrapDrawWithSource)
+    lists.register(PATCHES, tooltipPassive)
+    tooltipCore.register(PATCHES, domainHooks)
+    tooltipPassive.register(PATCHES)
+    tooltipItem.register(PATCHES, wrapConstructor, wrapDrawWithSource)
 
     local applied = {}
     local function applyPatch(name, class)
@@ -56,7 +73,8 @@ function M.install()
                 applyPatch(name, common.classes[name])
             end
         end
-        pcall(tooltips.patchGlobals)
+        pcall(tooltipCore.patchWrapString, domainHooks)
+        pcall(tooltipPassive.patchAscendancyDrop)
     end
 
     tryApplyAll()
@@ -75,13 +93,13 @@ function M.install()
         patchedImplicit[mod] = true
         mod.AddImplicitToDisplayItem = function(...)
             local a, b, c = orig(...)
-            pcall(tooltips.markModPopupRows)
+            pcall(tooltipItem.markModPopupRows)
             return a, b, c
         end
     end
 
     if type(package) == "table" and type(package.loaded) == "table" then
-        tooltips.patchGemTooltipModule(package.loaded["Classes.GemTooltip"])
+        tooltipItem.patchGemTooltipModule(package.loaded["Classes.GemTooltip"])
         patchImplicitMod(package.loaded["Modules.AddImplicitPopup"])
     end
 
@@ -89,7 +107,7 @@ function M.install()
         local origRequire = require
         require = function(name, ...)
             local m = origRequire(name, ...)
-            if isName(name, "Classes/GemTooltip") then pcall(tooltips.patchGemTooltipModule, m) end
+            if isName(name, "Classes/GemTooltip") then pcall(tooltipItem.patchGemTooltipModule, m) end
             if isName(name, "Modules/AddImplicitPopup") then pcall(patchImplicitMod, m) end
             return m
         end
@@ -103,13 +121,13 @@ function M.install()
             local ok, a, b, c, d = pcall(origLoadModule, ...)
             depth = depth - 1
             if not ok then error(a, 0) end
-            if isName((...), "Classes/GemTooltip") then pcall(tooltips.patchGemTooltipModule, a) end
+            if isName((...), "Classes/GemTooltip") then pcall(tooltipItem.patchGemTooltipModule, a) end
             if depth == 0 then tryApplyAll() end
             return a, b, c, d
         end
     end
 
-    log("Modular UI & tooltip inject ready")
+    log("Layered UI & domain tooltip registry ready")
 end
 
 return M

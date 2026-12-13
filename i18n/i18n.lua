@@ -1,11 +1,11 @@
 -- i18n.lua: Lightweight cross-platform localization facade for Path of Building.
 -- Delegates dictionary lookup to i18n/translator.lua, updates to i18n/updater.lua,
--- UI & hotkeys to i18n/ui.lua, and OS-specific glue to i18n/platform/.
+-- UI & hotkeys to i18n/ui/popup.lua, and OS-specific glue to i18n/platform/.
 local platform   = require("i18n/platform/init")
-local utils      = require("i18n/i18n_utils")
+local utils      = require("i18n/utils")
 local translator = require("i18n/translator")
 local updater    = require("i18n/updater")
-local ui         = require("i18n/ui")
+local ui         = require("i18n/ui/popup")
 
 local ok_utf8, lua_utf8 = pcall(require, "lua-utf8")
 if ok_utf8 and type(lua_utf8) == "table" and type(_G.utf8) ~= "table" then _G.utf8 = lua_utf8 end
@@ -74,7 +74,7 @@ translator.init(ctx)
 updater.init(ctx)
 ui.init(ctx)
 
--- Public PobTools-zh contract APIs consumed by i18n/ui_controls.lua & i18n/ui_tooltips.lua
+-- Public PobTools-zh contract APIs consumed by i18n/ui/* modules
 function PobToolsTranslateId(source, id, en) return translator.translateId(source, id, en) end
 function PobToolsTranslateStat(line, c, ids) return translator.translateStat(line, c, ids) end
 function PobToolsTranslateStatRow(row, c, ids) return translator.translateStatRow(row, c, ids) end
@@ -200,7 +200,7 @@ function M.onAfterLaunch()
         _G._i18nSubScriptHooked = true
         local origLaunchSubScript = _G.LaunchSubScript
         _G.LaunchSubScript = function(scriptText, funcList, subList, ...)
-            if type(scriptText) == "string" and scriptText:find("UpdateCheck", 1, true) then
+            if type(scriptText) == "string" and (scriptText:find("Module: Update Check", 1, true) or scriptText:find("UpdateCheck", 1, true)) then
                 if isNativeUpdateDebugEnabled() then
                     log("[Debug] Native UpdateCheck enabled via debug_native_update")
                 else
@@ -234,12 +234,12 @@ function M.onAfterLaunch()
         launch.OnInit = function(self, ...)
             origOnInit(self, ...)
             updater.installHooks()
-            local okInj, injectMod = pcall(require, "i18n/inject")
+            local okInj, injectMod = pcall(require, "i18n/ui/registry")
             if okInj and type(injectMod) == "table" then
                 local okRun, runErr = pcall(injectMod.install)
                 if not okRun then log("inject.install error: " .. tostring(runErr)) end
             else
-                log("i18n/inject.lua not loaded: " .. tostring(injectMod))
+                log("i18n/ui/registry.lua not loaded: " .. tostring(injectMod))
             end
             if isEnabled() then
                 if hasLocaleData(prefs.locale) then updater.queryLatestRelease(nil)

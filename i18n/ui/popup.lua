@@ -1,5 +1,5 @@
--- i18n/ui.lua: Localization UI strings, language selector popup, native button, and hotkeys.
-local utils = require("i18n/i18n_utils")
+-- i18n/ui/popup.lua: Localization UI strings, language selector popup, native button, and hotkeys.
+local utils = require("i18n/utils")
 
 local M = {}
 

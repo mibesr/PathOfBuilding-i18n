@@ -12,22 +12,49 @@
 
 本项目已脱离 `stevschmid/PathOfBuilding-Mac` 独立演进，采用 **“独立跨平台主控仓库 + 定制 `SimpleGraphic` 引擎 Fork + 双上游只读 Lua 子模块”** 的结构：
 
+### 目录与命名架构
+
 ```text
 PathOfBuilding-i18n/                 # 独立主仓库（跨平台构建、CI/CD、i18n 桥接层）
 ├── entry.lua                        # 跨平台统一引导入口（加载 i18n 后转交 Launch.lua）
-├── i18n/                            # 本地化核心引擎、词典热更新流水线、平台抽象层
-│   ├── i18n.lua                     # 生命周期钩子、LaunchSubScript 路由与门面入口
-│   ├── translator.lua               # 词典加载器（official + built-in custom + user custom）
-│   ├── updater.lua                  # 顺序更新流水线与 GitHub Releases 拉取
-│   ├── ui.lua                       # 语言选择弹窗、进度条与快捷键处理
-│   ├── i18n_utils.lua               # LuaJIT FFI zlib Central Directory 进程内解压
-│   ├── custom/                      # 随包内置扩展 JSON 词典
-│   └── platform/                    # 操作系统抽象层（init.lua / win.lua / mac.lua / linux.lua）
+├── i18n/                            # 分层式本地化引擎、UI 领域补丁与跨平台抽象层
+│   ├── i18n.lua                     # [入口门面] 生命周期钩子、LaunchSubScript 路由与契约 API
+│   ├── utils.lua                    # [底层工具] 文本/颜色处理、CJK 断行、zlib-ffi 解压与查询封装
+│   ├── translator.lua               # [词典引擎] 三级字典加载、无递归分词与三级缓存
+│   ├── updater.lua                  # [更新引擎] 语言包增量检查、后台预下载与顺序更新流水线
+│   ├── platform/                    # [系统抽象层] 跨平台 OS 隔离 (init.lua / win.lua / mac.lua / linux.lua)
+│   ├── ui/                          # [UI 与领域补丁层] 按控件类型与游戏领域正交拆分
+│   │   ├── registry.lua             # 类与模块补丁装配中心
+│   │   ├── popup.lua                # 语言选择弹窗、原生右上角按钮、快捷键与性能诊断
+│   │   ├── controls.lua             # 输入控件增强 (EditControl, GemSelectControl, 路径/存档名保护)
+│   │   ├── lists.lua                # 下拉与检索控件 (DropDownControl, SearchHost, 各类 DB 列表筛选)
+│   │   ├── tooltip_core.lua         # 通用 Tooltip 调度引擎 (AddLine, 多行分组, WrapString, CalcBreakdown)
+│   │   ├── tooltip_item.lua         # 物品/词缀/暗金风味/宝石领域规则 (含 PoE2 词缀头与珠宝半径规则)
+│   │   └── tooltip_passive.lua      # 天赋树节点、Stat ID 索引与刺青/军团弹窗领域规则
+│   └── custom/                      # [自定义词典层] 随包内置扩展 JSON 词典 (zh-rCN / zh-rTW / ko-KR / poe1 / poe2)
 ├── macos/                           # macOS 启动器、签名/打包脚本与无头 Canary 测试脚本
 ├── linux/                           # Linux C 启动器（dlopen libSimpleGraphic.so -> entry.lua）
 ├── SimpleGraphic/                   # [独立 Fork 子模块] 定制 C++ 渲染与窗口引擎
 ├── PathOfBuilding/                  # [上游只读子模块] PoE 1 Lua 逻辑树
 └── PathOfBuilding-PoE2/             # [上游只读子模块] PoE 2 Lua 逻辑树
+```
+
+### 严格单向依赖拓扑（杜绝循环引用）
+
+```ASCII
+platform/*  ──►  utils.lua  ──►  translator.lua / updater.lua
+                     │
+                     ▼
+     ui/controls.lua  |  ui/lists.lua  |  ui/popup.lua
+                     │
+                     ▼
+   ui/tooltip_item.lua  &  ui/tooltip_passive.lua
+                     │
+                     ▼
+            ui/tooltip_core.lua
+                     │
+                     ▼
+              ui/registry.lua  ◄──  i18n.lua (入口)
 ```
 
 ---
@@ -170,7 +197,7 @@ cmake --install build-linux --prefix /path/to/install-dir
 
 ### 5.2 纯进程内 Central Directory 解压（`zlib-ffi`）
 - 引擎自带的 C++ `lzip` 绑定仅顺序读取 Local File Header，不支持流式压缩生成的带 `Data Descriptor (0x08)` 标志的 ZIP 包。
-- `i18n/i18n_utils.lua` 中的 `extractZip()` 直接通过 LuaJIT `ffi` 调用引擎已链接的 `zlib`（macOS/Linux 为 `z`，Windows 为 `zlib1`），从文件尾部定位 End of Central Directory (`0x06054b50`) 读取精确偏移与压缩大小，在进程内存中完成解压，零外部命令依赖且跨平台行为一致。
+- `i18n/utils.lua` 中的 `extractZip()` 直接通过 LuaJIT `ffi` 调用引擎已链接的 `zlib`（macOS/Linux 为 `z`，Windows 为 `zlib1`），从文件尾部定位 End of Central Directory (`0x06054b50`) 读取精确偏移与压缩大小，在进程内存中完成解压，零外部命令依赖且跨平台行为一致。
 
 ### 5.3 跨平台系统抽象层（`i18n/platform/`）
 - 所有操作系统差异统一收归于 `i18n/platform/init.lua` 门面之下：
@@ -209,7 +236,7 @@ JSON 格式示例（UTF-8 编码）：
 
 ## 6. 调试开关、内置快捷键与语言包测试流程
 
-### 6.1 内置快捷键（`i18n/ui.lua`）
+### 6.1 内置快捷键（`i18n/ui/popup.lua`）
 - **`F2` / `Ctrl+L` / `Cmd+L`**：打开语言切换弹窗（`openLocaleSelectorPopup`），支持切换 `English`、`简体中文`、`繁體中文`、`한국어` 并实时显示下载与词典加载进度（也可点击左下角 `⊕ EN / ⊕ 简 / ⊕ 繁 / ⊕ 한` 按钮触发）。
 - **`F4` / `Ctrl+Shift+D` / `Cmd+Shift+D`**：触发性能与缓存诊断采样，弹窗展示并向开发者控制台输出 `[PoB-i18n] Perf Stats` 日志（包含进程 CPU 占用率、Lua 内存、缓存条目数及 2000 次查表耗时）。
 - **`Ctrl+Shift+C` / `Cmd+Shift+C`**：直接切换 `launch.showConsole`，绕过各平台键盘布局与反引号键名差异，一键展开或收起原生开发者控制台。

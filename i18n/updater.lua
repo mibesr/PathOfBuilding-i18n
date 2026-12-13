@@ -1,6 +1,6 @@
 -- i18n/updater.lua: Sequential language pack updater integrated with PoB's bottom-left update button.
 local dkjson = require("dkjson")
-local utils = require("i18n/i18n_utils")
+local utils = require("i18n/utils")
 
 local PROTO, HOST, PACK_REPO, DEFAULT_DATA_NUM = "https", "github.com", "Hsiung-Shao/PobTools-zh", 30
 
@@ -61,14 +61,23 @@ function M.queryLatestRelease(onResult)
 end
 
 local function predownloadStagedPack(pkg, onDone)
-    if not pkg or i18nStagingActive or isDownloadingPack then if onDone then onDone(false) end return end
+    if not pkg or i18nStagingActive or isDownloadingPack then
+        ctx.log(string.format("[Updater] Skip predownload (pkg=%s, staging=%s, downloading=%s)", tostring(pkg ~= nil), tostring(i18nStagingActive), tostring(isDownloadingPack)))
+        if onDone then onDone(false) end
+        return
+    end
     local zipName = "PobTools-DataV2-" .. tostring(pkg.num) .. ".zip"
     local zipPath = ctx.I18N_DIR .. "/" .. zipName
     local fCheck = io.open(zipPath, "rb")
     if fCheck then
         local sz = fCheck:seek("end") or 0
         fCheck:close()
-        if sz > 1024 then pkg.stagedZip = zipPath; if onDone then onDone(true) end return end
+        if sz > 1024 then
+            pkg.stagedZip = zipPath
+            ctx.log(string.format("[Updater] Reused cached staged zip: %s (%d bytes)", zipPath, sz))
+            if onDone then onDone(true) end
+            return
+        end
     end
     local zipUrl = (type(pkg.url) == "string" and pkg.url ~= "") and pkg.url or (PROTO .. "://" .. HOST .. "/" .. PACK_REPO .. "/releases/download/data-" .. tostring(pkg.num) .. "/" .. zipName)
     local userAgent = "PathOfBuilding-" .. tostring(utils.OS_NAME)
@@ -117,13 +126,18 @@ end
 
 local function applyStagedPack(pkg, onComplete)
     local zipPath = pkg and pkg.stagedZip
-    if not zipPath then if onComplete then onComplete(false) end return end
-    local utilsModPath = (package.searchpath and package.searchpath("i18n/i18n_utils", package.path)) or "i18n/i18n_utils.lua"
+    ctx.log(string.format("[Updater] applyStagedPack start | num=%s zip=%s", tostring(pkg and pkg.num), tostring(zipPath)))
+    if not zipPath then
+        ctx.log("[Updater] applyStagedPack aborted: missing stagedZip")
+        if onComplete then onComplete(false) end
+        return
+    end
+    local utilsModPath = (package.searchpath and package.searchpath("i18n/utils", package.path)) or "i18n/utils.lua"
 
     local extractScript = [[
         local zipPath, destDir, utilsModPath = ...
-        local chunk = loadfile(utilsModPath) or loadfile("i18n/i18n_utils.lua")
-        if not chunk then return false, "Cannot load i18n_utils.lua" end
+        local chunk = loadfile(utilsModPath) or loadfile("i18n/utils.lua")
+        if not chunk then return false, "Cannot load i18n/utils.lua" end
         local utilsMod = chunk()
         local okExtract, extractErr = utilsMod.extractZip(zipPath, destDir)
         if okExtract then os.remove(zipPath) end
@@ -153,6 +167,7 @@ local function applyStagedPack(pkg, onComplete)
     end
 
     local id = LaunchSubScript(extractScript, "NewFileSearch,MakeDir", "ConPrintf", zipPath, ctx.I18N_DIR, utilsModPath)
+    ctx.log(string.format("[Updater] Spawned extract subscript id=%s dest=%s", tostring(id), tostring(ctx.I18N_DIR)))
     if id and type(launch.RegisterSubScript) == "function" then
         launch:RegisterSubScript(id, function(ok, err) finish(ok, err) end)
     else
@@ -162,7 +177,7 @@ end
 
 local function downloadAndExtractInBg(url, zipPath, destDir, onProgress, onStage, onComplete)
     local userAgent = "PathOfBuilding-" .. tostring(utils.OS_NAME)
-    local utilsModPath = package.searchpath and package.searchpath("i18n/i18n_utils", package.path) or nil
+    local utilsModPath = package.searchpath and package.searchpath("i18n/utils", package.path) or nil
     local script = [[
         local url, zipPath, destDir, proto, proxy, noSSL, userAgent, utilsModPath = ...
         local curl = require("lcurl.safe")
@@ -189,7 +204,7 @@ local function downloadAndExtractInBg(url, zipPath, destDir, onProgress, onStage
         elseif code ~= 200 then os.remove(zipPath) return false, "HTTP " .. tostring(code) end
         PobToolsDownloadStage()
         local chunk = utilsModPath and loadfile(utilsModPath)
-        local utilsMod = chunk and chunk() or require("i18n/i18n_utils")
+        local utilsMod = chunk and chunk() or require("i18n/utils")
         local okExtract, extractErr = utilsMod.extractZip(zipPath, destDir)
         os.remove(zipPath)
         return okExtract, extractErr or "Failed to extract zip"
@@ -333,6 +348,7 @@ function M.syncPipeline()
                 if launch.updateAvailable == "normal" or launch.updateAvailable == "basic" then launch.updateAvailable = nil end
                 predownloadStagedPack(pendingPackUpdate, function(ok)
                     if ok and pendingPackUpdate and pendingPackUpdate.stagedZip then
+                        ctx.log(string.format("[Updater] Staged pack ready; setting launch.updateAvailable=%s", tostring(nativeUpdateMode or "normal")))
                         launch.updateAvailable = nativeUpdateMode or "normal"
                     elseif nativeUpdateMode then
                         launch.updateAvailable = nativeUpdateMode
@@ -368,6 +384,7 @@ function M.installHooks()
         main._i18nPopupHooked = true
         local origOpenUpdatePopup = main.OpenUpdatePopup
         main.OpenUpdatePopup = function(m, ...)
+            ctx.log(string.format("[Updater] OpenUpdatePopup clicked | pendingPack=%s nativeMode=%s", tostring(pendingPackUpdate and pendingPackUpdate.num or "nil"), tostring(nativeUpdateMode)))
             origOpenUpdatePopup(m, ...)
             if pendingPackUpdate and ctx.isEnabled() and type(m.popups) == "table" and m.popups[1] then
                 local cl = m.popups[1].controls and m.popups[1].controls.changeLog
@@ -396,11 +413,15 @@ function M.installHooks()
         launch._i18nApplyHooked = true
         local origApplyUpdate = launch.ApplyUpdate
         launch.ApplyUpdate = function(s, mode, ...)
+            ctx.log(string.format("[Updater] ApplyUpdate clicked | argMode=%s nativeMode=%s pendingNum=%s stagedZip=%s",
+                tostring(mode), tostring(nativeUpdateMode), tostring(pendingPackUpdate and pendingPackUpdate.num or "nil"), tostring(pendingPackUpdate and pendingPackUpdate.stagedZip or "nil")))
             if pendingPackUpdate and pendingPackUpdate.stagedZip and ctx.isEnabled() then
                 local pkg, coreMode, args = pendingPackUpdate, nativeUpdateMode, { ... }
                 nativeUpdateMode = nil
                 applyStagedPack(pkg, function(ok)
+                    ctx.log(string.format("[Updater] applyStagedPack callback | ok=%s coreMode=%s", tostring(ok), tostring(coreMode)))
                     if coreMode then
+                        ctx.log("[Updater] Chaining native origApplyUpdate with mode=" .. tostring(coreMode))
                         origApplyUpdate(s, coreMode, unpack(args))
                     else
                         s.updateAvailable = nil

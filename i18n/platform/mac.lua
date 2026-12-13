@@ -1,5 +1,5 @@
 -- i18n/platform/mac.lua: macOS-only Cocoa IME UTF-8 bridge (Objective-C runtime via LuaJIT FFI).
--- Loaded only when i18n_utils.IS_MAC.
+-- Loaded only when utils.IS_MAC.
 -- Prefer SimpleGraphic OnChar UTF-8 fix (docs/IME_ENGINE.md); this Cocoa swizzle is a fallback
 -- when a macOS GLFW build still drops non-ASCII before the char callback.
 --

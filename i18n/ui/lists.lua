@@ -1,5 +1,5 @@
--- i18n/ui_lists.lua: Drop-down row-ID translation, search hosts, and database list filters.
-local utils = require("i18n/i18n_utils")
+-- i18n/ui/lists.lua: Drop-down row-ID translation, search hosts, and database list filters.
+local utils = require("i18n/utils")
 
 local M = {}
 

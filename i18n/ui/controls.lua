@@ -1,5 +1,5 @@
--- i18n/ui_controls.lua: Cross-platform CJK input, IME positioning, and user-authored name protection.
-local utils = require("i18n/i18n_utils")
+-- i18n/ui/controls.lua: Cross-platform CJK input, IME positioning, and user-authored name protection.
+local utils = require("i18n/utils")
 local platform = require("i18n/platform/init")
 
 local M = {}

@@ -1,5 +1,5 @@
 -- i18n/translator.lua: Dictionary ingestion, zero-recursion single-pass tokenizer, and cache management.
-local utils = require("i18n/i18n_utils")
+local utils = require("i18n/utils")
 
 local stripColors, normSpace = utils.stripColors, utils.normSpace
 local compileTemplate, getBucketKey, tryMatchList = utils.compileTemplate, utils.getBucketKey, utils.tryMatchList

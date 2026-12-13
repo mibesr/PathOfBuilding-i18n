@@ -1,4 +1,4 @@
--- i18n_utils.lua: Cross-platform utility helpers for Path of Building localization.
+-- i18n/utils.lua: Cross-platform utility helpers for Path of Building localization.
 -- Delegates all OS-specific path, filesystem, and profiling operations to i18n/platform.
 local dkjson = require("dkjson")
 local platform = require("i18n/platform/init")
