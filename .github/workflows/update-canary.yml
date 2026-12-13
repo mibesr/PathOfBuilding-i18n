@@ -1,34 +1,26 @@
-# Daily end-to-end check that the PoB trees our users' apps will update to
-# still run on the runtime this wrapper ships. The in-app updater follows the
-# upstream `beta` branch (weekly snapshot of `dev`, promoted Fridays) for
-# users with beta opt-in, and `master` releases otherwise; testing dev+beta
-# gives up to a week's warning before a breaking change reaches users.
-#
-# Per game and branch it simulates the in-app update against the factory
-# tree (macos/ci/assemble_update.lua), compile-checks every delivered .lua
-# with the exact LuaJIT ref the wrapper pins (files the boot never touches
-# load lazily in-app, so a plain boot test would miss them), then boots PoB
-# headless and opens a build. See macos/ci/*.lua headers for details.
-
-name: Update canary
+name: Upstream Canary & Submodule Sync
 
 on:
   schedule:
-    - cron: "0 6 * * *"
+    - cron: "0 8 * * *"
   push:
     paths:
       - ".github/workflows/update-canary.yml"
       - "macos/ci/**"
   workflow_dispatch:
-
-permissions:
-  contents: read
+    inputs:
+      sync_submodules:
+        description: "Sync PoE1 & PoE2 submodules to latest official releases"
+        type: boolean
+        default: true
 
 jobs:
   canary:
-    name: ${{ matrix.game }} @ ${{ matrix.branch }}
+    name: Canary (${{ matrix.game }} @ ${{ matrix.branch }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: read
 
     strategy:
       fail-fast: false
@@ -55,18 +47,17 @@ jobs:
       - name: Build the LuaJIT the wrapper ships
         run: |
           port_dir=$(jq -r '.versions[0].path' SimpleGraphic/vcpkg-ports/versions/l-/luajit.json \
+
             | sed 's|^\$|SimpleGraphic/vcpkg-ports|')
           ref=$(grep -oE '\bREF [0-9a-f]{40}' "$port_dir/portfile.cmake" | awk '{print $2}')
           echo "LuaJIT $ref (from $port_dir)"
           git init -q luajit-src
-          git -C luajit-src fetch --quiet --depth 1 https://github.com/LuaJIT/LuaJIT "$ref"
+          git -C luajit-src fetch --quiet --depth 1 https://github.com "$ref"
           git -C luajit-src checkout -q FETCH_HEAD
           make -C luajit-src -j"$(nproc)" > /dev/null
           echo "LUAJIT=$PWD/luajit-src/src/luajit" >> "$GITHUB_ENV"
           echo "LUAJIT_INC=$PWD/luajit-src/src" >> "$GITHUB_ENV"
 
-      # The bundle ships lua-utf8.dylib next to the launcher; Modules/Common.lua
-      # requires it at load, so the headless boot needs the same module.
       - name: Build lua-utf8
         run: |
           mkdir -p cmod
@@ -74,14 +65,8 @@ jobs:
             SimpleGraphic/libs/luautf8/lutf8lib.c -o cmod/lua-utf8.so
 
       - name: Fetch upstream ${{ matrix.branch }}
-        run: git clone --quiet --depth 1 --branch "${{ matrix.branch }}" "https://github.com/${{ matrix.repo }}" upstream
+        run: git clone --quiet --depth 1 --branch "${{ matrix.branch }}" "https://github.com{{ matrix.repo }}" upstream
 
-      # dev's in-tree manifest is only regenerated at beta promotion
-      # (upstream beta.yml runs update_manifest.py), so files added mid-week
-      # aren't listed yet and would look undelivered. Regenerate the same way
-      # so the dev legs test what Friday's beta will actually deliver. beta
-      # and master stay verbatim: users download those manifests as-is, and
-      # regenerating would mask a promotion that forgot to.
       - name: Regenerate dev manifest
         if: matrix.branch == 'dev'
         run: cd upstream && python3 update_manifest.py --quiet --in-place
@@ -100,3 +85,104 @@ jobs:
           export LUA_CPATH="$PWD/cmod/?.so;;"
           cd work/src
           env -u CI "$LUAJIT" "$GITHUB_WORKSPACE/macos/ci/headless_canary.lua" < /dev/null
+
+  notify-upstream:
+    name: Check Upstream Releases & i18n Updates (Notify Only)
+    needs: canary
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+
+    steps:
+      - name: Checkout repository (shallow for local submodule version check)
+        uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - name: Check PoE1, PoE2 & PobTools-zh updates (no auto-overwrite)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          LOCAL_POE1=$(grep -oE 'number="[^"]+"' PathOfBuilding/manifest.xml | head -n 1 | cut -d'"' -f2)
+          LOCAL_POE2=$(grep -oE 'number="[^"]+"' PathOfBuilding-PoE2/manifest.xml | head -n 1 | cut -d'"' -f2)
+
+          LATEST_POE1=$(gh api repos/PathOfBuildingCommunity/PathOfBuilding/releases/latest --jq .tag_name)
+          LATEST_POE2=$(gh api repos/PathOfBuildingCommunity/PathOfBuilding-PoE2/releases/latest --jq .tag_name)
+
+          UPSTREAM_INFO=$(gh api repos/Hsiung-Shao/PobTools-zh/commits/main --jq '{sha: .sha[0:7], url: .html_url, msg: (.commit.message | split("\n")[0]), date: .commit.committer.date}')
+          SHORT_SHA=$(echo "$UPSTREAM_INFO" | jq -r '.sha')
+          COMMIT_URL=$(echo "$UPSTREAM_INFO" | jq -r '.url')
+          COMMIT_MSG=$(echo "$UPSTREAM_INFO" | jq -r '.msg')
+          COMMIT_DATE=$(echo "$UPSTREAM_INFO" | jq -r '.date')
+
+          SUMMARY_MD=$(printf '### Canary Passed — Upstream Status Summary\n\n| Component | Local | Upstream Latest |\n| :--- | :--- | :--- |\n| **PoE1** | `v%s` | `%s` |\n| **PoE2** | `v%s` | `%s` |\n| **PobTools-zh** | — | [`%s`](%s) (%s): %s |\n\n> To bump PoE1/PoE2 submodules, trigger **Run workflow** manually on this workflow.\n' \
+            "$LOCAL_POE1" "$LATEST_POE1" "$LOCAL_POE2" "$LATEST_POE2" "$SHORT_SHA" "$COMMIT_URL" "$COMMIT_DATE" "$COMMIT_MSG")
+
+          echo "$SUMMARY_MD" >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice title=Upstream Status (Canary Passed)::PoE1=$LATEST_POE1 (local v$LOCAL_POE1), PoE2=$LATEST_POE2 (local v$LOCAL_POE2), PobTools-zh=$SHORT_SHA"
+
+          HAS_ISSUES=$(gh api "repos/${GITHUB_REPOSITORY}" --jq '.has_issues' 2>/dev/null || echo "false")
+          if [ "$HAS_ISSUES" != "true" ]; then
+            echo "Repository issues are disabled; posted upstream status to Job Summary instead."
+            exit 0
+          fi
+
+          if [ -n "$SHORT_SHA" ] && [ "$SHORT_SHA" != "null" ]; then
+            ISSUE_TITLE="[Upstream Notice] Canary passed (PoE1:${LATEST_POE1} / PoE2:${LATEST_POE2} / i18n:${SHORT_SHA})"
+            EXISTING=$(gh issue list --state all --search "\"${ISSUE_TITLE}\" in:title" --json number --jq 'length')
+            if [ "$EXISTING" -eq 0 ]; then
+              gh issue create --title "$ISSUE_TITLE" --body "$SUMMARY_MD"
+            fi
+          fi
+
+  sync-submodules:
+    name: Manual Sync Official PoB Submodules
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' && inputs.sync_submodules
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: true
+          token: ${{ secrets.PAT_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Update PathOfBuilding (PoE1) to latest GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          LATEST_POE1=$(gh api repos/PathOfBuildingCommunity/PathOfBuilding/releases/latest --jq .tag_name)
+          echo "Latest PoE1 release: $LATEST_POE1"
+          if [ -n "$LATEST_POE1" ]; then
+            git -C PathOfBuilding fetch --depth=1 origin "refs/tags/${LATEST_POE1}:refs/tags/${LATEST_POE1}"
+            git -C PathOfBuilding checkout "$LATEST_POE1"
+          fi
+
+      - name: Update PathOfBuilding-PoE2 to latest GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          LATEST_POE2=$(gh api repos/PathOfBuildingCommunity/PathOfBuilding-PoE2/releases/latest --jq .tag_name)
+          echo "Latest PoE2 release: $LATEST_POE2"
+          if [ -n "$LATEST_POE2" ]; then
+            git -C PathOfBuilding-PoE2 fetch --depth=1 origin "refs/tags/${LATEST_POE2}:refs/tags/${LATEST_POE2}"
+            git -C PathOfBuilding-PoE2 checkout "$LATEST_POE2"
+          fi
+
+      - name: Commit and push submodules if updated
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@https://github.com"
+
+          if ! git diff --quiet PathOfBuilding PathOfBuilding-PoE2; then
+            POE1_VER=$(grep -oE 'number="[^"]+"' PathOfBuilding/manifest.xml | head -n 1 | cut -d'"' -f2)
+            POE2_VER=$(grep -oE 'number="[^"]+"' PathOfBuilding-PoE2/manifest.xml | head -n 1 | cut -d'"' -f2)
+            git add PathOfBuilding PathOfBuilding-PoE2
+            git commit -m "chore(submodules): bump PoE1 to ${POE1_VER}, PoE2 to ${POE2_VER}"
+            git push
+          else
+            echo "Submodules are already up to date."
+          fi
