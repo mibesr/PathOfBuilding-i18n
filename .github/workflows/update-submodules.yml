@@ -70,13 +70,22 @@ jobs:
 
           [ -z "$SHORT_SHA" ] || [ "$SHORT_SHA" = "null" ] && exit 0
 
+          SUMMARY_MD=$(printf '### Upstream Notice: `Hsiung-Shao/PobTools-zh` updated (`%s`, %s)\n\n> %s\n\n- **Commit URL**: %s\n- **Action**: Local files were **not** overwritten. After reviewing the upstream diff, run `./scripts/build-local.sh --sync-i18n` manually if needed.\n' \
+            "$SHORT_SHA" "$COMMIT_DATE" "$COMMIT_MSG" "$COMMIT_URL")
+          echo "$SUMMARY_MD" >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice title=PobTools-zh Updated (${SHORT_SHA})::${COMMIT_MSG} (${COMMIT_URL})"
+
+          HAS_ISSUES=$(gh api "repos/${GITHUB_REPOSITORY}" --jq '.has_issues' 2>/dev/null || echo "false")
+          if [ "$HAS_ISSUES" != "true" ]; then
+            echo "Repository issues are disabled; posted upstream update notice to Job Summary instead."
+            exit 0
+          fi
+
           ISSUE_TITLE="[Upstream Notice] PobTools-zh updated (${SHORT_SHA})"
           EXISTING=$(gh issue list --state all --search "\"${ISSUE_TITLE}\" in:title" --json number --jq 'length')
 
           if [ "$EXISTING" -eq 0 ]; then
-            BODY=$(printf 'Upstream `Hsiung-Shao/PobTools-zh` has a new commit on `main` (`%s`, %s):\n\n> %s\n\n- **Commit URL**: %s\n- **Action**: Local files were **not** overwritten. After reviewing the upstream diff, run `./scripts/build-local.sh --sync-i18n` manually if needed.' \
-              "$SHORT_SHA" "$COMMIT_DATE" "$COMMIT_MSG" "$COMMIT_URL")
-            gh issue create --title "$ISSUE_TITLE" --body "$BODY"
+            gh issue create --title "$ISSUE_TITLE" --body "$SUMMARY_MD"
           else
             echo "Notification issue for ${SHORT_SHA} already exists."
           fi
