@@ -17,7 +17,8 @@ Originally forked from `PathOfBuilding-Mac`, this project has diverged significa
 ## Shortcuts & Environment Overrides
 
 - **`F2` / `Ctrl+L` / `Cmd+L`**: Open the language selector popup with live download & loading progress.
-- **`F4`** *(use `Fn+F4` on macOS)*: Print real-time CPU%, memory usage, and translation cache diagnostics to the developer console (`~`).
+- **`F4` / `Ctrl+Shift+D` / `Cmd+Shift+D`**: Display real-time CPU%, memory usage, and translation cache diagnostics (popup & console).
+- **`Ctrl+Shift+C` / `Cmd+Shift+C`**: Toggle the built-in developer console.
 - **Clipboard Reverse Translation**: Automatically translates localized affixes/items back to English when pasting into trade or crafting tools.
 - **Environment Variables**:
   - `POB_LOCALE`: Override startup language (`en`, `zh-rCN`, `zh-rTW`, `ko-KR`).

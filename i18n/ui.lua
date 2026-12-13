@@ -191,11 +191,16 @@ end
 
 function M.handleHotkey(key, onCycle, translator)
     local mod = utils.isPrimaryModDown()
+    local ok_sh, shift = pcall(function() return type(IsKeyDown) == "function" and IsKeyDown("SHIFT") end); shift = ok_sh and shift
     if key == "F2" or ((key == "l" or key == "L") and mod) then
         onCycle()
         return true
     end
-    if key == "F4" and translator then
+    if (key == "c" or key == "C") and mod and shift and type(launch) == "table" then
+        launch.showConsole = not launch.showConsole
+        return true
+    end
+    if (key == "F4" or ((key == "d" or key == "D") and mod and shift)) and translator then
         local cpuStr = utils.sampleProcessStats()
         local memMB = collectgarbage("count") / 1024
         local stats = translator.getCacheStats()
@@ -205,10 +210,12 @@ function M.handleHotkey(key, onCycle, translator)
             translator.lookupDisplay("Passive Tree")
         end
         local dtMs = (os.clock() - t0) * 1000
-        ctx.log(string.format(
-            "Perf Stats | CPU: %s | LuaMem: %.2f MB | displayCache: %d | lookupCache: %d | idCache: %d | missCache: %d | 2000 lookups: %.3f ms",
+        local report = string.format(
+            "CPU: %s | LuaMem: %.2f MB\ndisplayCache: %d | lookupCache: %d | idCache: %d | missCache: %d\n2000 lookups: %.3f ms",
             cpuStr, memMB, stats.displayCount, stats.lookupCount, stats.idCount, stats.missCount, dtMs
-        ))
+        )
+        ctx.log("Perf Stats | " .. report:gsub("\n", " | "))
+        M.showNoticePopup("Perf Stats / 性能诊断", "^7" .. report, false)
         return true
     end
     return false
