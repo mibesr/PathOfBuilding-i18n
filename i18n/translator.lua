@@ -338,7 +338,11 @@ local function translateAtom(str)
             local trStat = dictMerged[statName] or dictMergedLower[statName:lower()] or matchPattern(statName, patternList, true)
             if trStat and trStat ~= statName then
                 local out = numPrefix .. trStat .. (pctSuffix and (" " .. pctSuffix) or "")
-                return perPt and (out .. " " .. perPt:gsub("per point", "每点")) or out
+                if perPt then
+                    local trUnit = dictMerged["per point"]
+                    out = out .. " " .. (trUnit and perPt:gsub("per point", trUnit) or perPt)
+                end
+                return out
             end
         end
     end

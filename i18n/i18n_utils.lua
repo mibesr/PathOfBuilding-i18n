@@ -410,4 +410,75 @@ function M.wrapCJK(out, str, height, width)
     return out
 end
 
+-- ===== Shared localization lookup & context helpers =====
+function M.translateOn()
+    return PobToolsGetTranslate()
+end
+
+function M.zhDisplay(text)
+    return M.visible(PobToolsTranslateDisplay(text))
+end
+
+function M.zhRaw(text)
+    return M.visible(PobToolsTranslate(text))
+end
+
+function M.zhInSource(source, name)
+    if type(name) ~= "string" or name == "" then return nil end
+    local prev = PobToolsSetSource(source)
+    local ok, zh = pcall(PobToolsTranslateDisplay, name)
+    PobToolsSetSource(prev)
+    return (ok and type(zh) == "string" and zh ~= "" and zh ~= name) and zh or nil
+end
+
+function M.zhGlobal(s)
+    local prev = PobToolsSetSource(nil)
+    local ok, zh = pcall(PobToolsTranslateDisplay, s)
+    PobToolsSetSource(prev)
+    return (ok and type(zh) == "string" and zh ~= "" and zh ~= s) and zh or nil
+end
+
+function M.zhById(source, id, en)
+    if id == nil or type(en) ~= "string" or en == "" then return nil end
+    local zh = PobToolsTranslateId(source, id, en)
+    return (zh and zh ~= en) and zh or nil
+end
+
+function M.zhByIdOnly(source, id, en)
+    if id == nil or type(en) ~= "string" or en == "" then return nil end
+    local okA, a = pcall(PobToolsTranslateId, source, id, en)
+    local okB, b = pcall(PobToolsTranslateId, source, id)
+    if okA and okB and type(a) == "string" and a ~= "" and a == b and a ~= en then return a end
+    return nil
+end
+
+function M.withSource(name, fn, ...)
+    local prev = PobToolsSetSource(name)
+    local ok, a, b, c = pcall(fn, ...)
+    PobToolsSetSource(prev)
+    if not ok then error(a, 0) end
+    return a, b, c
+end
+
+function M.withSlashCtx(ctx, fn, ...)
+    local prev = PobToolsSetSlashContext(ctx)
+    local ok, a, b, c = pcall(fn, ...)
+    PobToolsSetSlashContext(prev)
+    if not ok then error(a, 0) end
+    return a, b, c
+end
+
+local activeKeep = nil
+function M.withKeepScope(list, fn, ...)
+    if not list then return fn(...) end
+    local prev = activeKeep
+    activeKeep = list
+    PobToolsSetKeepEnglishScope(list)
+    local ok, a, b, c = pcall(fn, ...)
+    activeKeep = prev
+    PobToolsSetKeepEnglishScope(prev)
+    if not ok then error(a, 0) end
+    return a, b, c
+end
+
 return M

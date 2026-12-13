@@ -1,4 +1,4 @@
--- i18n/ui_controls.lua: Cross-platform CJK input, IME positioning, and search patches for PoB UI controls.
+-- i18n/ui_controls.lua: Cross-platform CJK input, IME positioning, and user-authored name protection.
 local utils = require("i18n/i18n_utils")
 local platform = require("i18n/platform/init")
 
@@ -8,36 +8,11 @@ local t_insert = table.insert
 local hasCJK = utils.hasCJK
 local trim = utils.trim
 local visible = utils.visible
-local splitLeadColour = utils.splitLeadColour
-
-local function translateOn()
-    return PobToolsGetTranslate()
-end
-
-local function zhDisplay(text)
-    return visible(PobToolsTranslateDisplay(text))
-end
-
-local function zhRaw(text)
-    return visible(PobToolsTranslate(text))
-end
-
-local function zhInSource(source, name)
-    if type(name) ~= "string" or name == "" then return nil end
-    local prev = PobToolsSetSource(source)
-    local ok, zh = pcall(PobToolsTranslateDisplay, name)
-    PobToolsSetSource(prev)
-    if ok and type(zh) == "string" and zh ~= "" and zh ~= name then return zh end
-    return nil
-end
-
-local function zhByIdOnly(source, id, en)
-    if id == nil or type(en) ~= "string" or en == "" then return nil end
-    local okA, a = pcall(PobToolsTranslateId, source, id, en)
-    local okB, b = pcall(PobToolsTranslateId, source, id)
-    if okA and okB and type(a) == "string" and a ~= "" and a == b and a ~= en then return a end
-    return nil
-end
+local translateOn = utils.translateOn
+local zhRaw = utils.zhRaw
+local zhInSource = utils.zhInSource
+local zhByIdOnly = utils.zhByIdOnly
+local withKeepScope = utils.withKeepScope
 
 local gemByName = setmetatable({}, { __mode = "k" })
 local function gemNameZh(name)
@@ -101,19 +76,6 @@ local function snapCaretToUtf8(self)
     end
 end
 
-local activeKeep = nil
-function M.withKeepScope(list, fn, ...)
-    if not list then return fn(...) end
-    local prev = activeKeep
-    activeKeep = list
-    PobToolsSetKeepEnglishScope(list)
-    local ok, a, b, c = pcall(fn, ...)
-    activeKeep = prev
-    PobToolsSetKeepEnglishScope(prev)
-    if not ok then error(a, 0) end
-    return a, b, c
-end
-
 local function editKeepList(self)
     local buf = self.buf
     if type(buf) ~= "string" or buf == "" or self.pobtoolsKeepOff or (self.lineHeight and not self.pobtoolsKeepLines) then
@@ -162,7 +124,7 @@ local function keepOf(strings)
     return list[1] and list or nil
 end
 
-function M.register(PATCHES, wrapConstructor, wrapDrawWithSource, shared)
+function M.register(PATCHES, wrapConstructor, wrapDrawWithSource)
     PATCHES["EditControl"] = function(class)
         local upstream = class.OnKeyDown
         local origDraw = class.Draw
@@ -174,7 +136,7 @@ function M.register(PATCHES, wrapConstructor, wrapDrawWithSource, shared)
                 local okS, pw, ph = pcall(self.GetSize, self)
                 if okP and okS then PobToolsSetImeCursorRect(px, py, pw, ph) end
             end
-            return M.withKeepScope(editKeepList(self), origDraw, self, ...)
+            return withKeepScope(editKeepList(self), origDraw, self, ...)
         end
 
         class.OnKeyDown = function(self, key, doubleClick)
@@ -237,7 +199,7 @@ function M.register(PATCHES, wrapConstructor, wrapDrawWithSource, shared)
                 end
             end
 
-            local res = M.withKeepScope(editKeepList(self), upstream, self, key, doubleClick)
+            local res = withKeepScope(editKeepList(self), upstream, self, key, doubleClick)
             if key == "LEFTBUTTON" then snapCaretToUtf8(self) end
             return res
         end
@@ -449,6 +411,7 @@ function M.register(PATCHES, wrapConstructor, wrapDrawWithSource, shared)
             end
         end
     end
+
     local function patchNameList(class)
         local origDraw = class.Draw
         if not origDraw then error("List control missing Draw") end
@@ -458,7 +421,7 @@ function M.register(PATCHES, wrapConstructor, wrapDrawWithSource, shared)
                 local ok, label = pcall(self.GetRowValue, self, 1, i, value)
                 if ok and type(label) == "string" then labels[#labels + 1] = label end
             end
-            return M.withKeepScope(keepOf(labels), origDraw, self, ...)
+            return withKeepScope(keepOf(labels), origDraw, self, ...)
         end
     end
     PATCHES["BuildListControl"] = patchNameList
@@ -472,8 +435,8 @@ function M.register(PATCHES, wrapConstructor, wrapDrawWithSource, shared)
             for folder in tostring(subPath or ""):gmatch("[^/]+") do names[#names + 1] = folder end
             return keepOf(names)
         end
-        class.Draw = function(self, ...) return M.withKeepScope(folders(self.subPath), origDraw, self, ...) end
-        class.SetSubPath = function(self, subPath, noUndo) return M.withKeepScope(folders(subPath), origSet, self, subPath, noUndo) end
+        class.Draw = function(self, ...) return withKeepScope(folders(self.subPath), origDraw, self, ...) end
+        class.SetSubPath = function(self, subPath, noUndo) return withKeepScope(folders(subPath), origSet, self, subPath, noUndo) end
     end
 
     PATCHES["NotesTab"] = function(class)
@@ -481,185 +444,6 @@ function M.register(PATCHES, wrapConstructor, wrapDrawWithSource, shared)
             local edit = type(self.controls) == "table" and self.controls.edit
             if type(edit) == "table" then edit.pobtoolsKeepLines = true end
         end) then error("NotesTab missing constructor") end
-    end
-
-    PATCHES["DropDownControl"] = function(class)
-        local orig = class.Draw
-        if type(orig) ~= "function" then error("DropDownControl missing Draw") end
-        class.Draw = function(self, ...)
-            if type(self) ~= "table" then return orig(self, ...) end
-            if self.selIndex == nil and type(self.list) == "table" and self.list[1] ~= nil then self:SetSel(1) end
-            if rawget(self, "_ptRowZh") == nil then return orig(self, ...) end
-            return shared.withRowOverride(self, self.dropped and true or false, orig, ...)
-        end
-        local origW = class.CheckDroppedWidth
-        if type(origW) == "function" then
-            class.CheckDroppedWidth = function(self, ...)
-                if type(self) ~= "table" or rawget(self, "_ptRowZh") == nil then return origW(self, ...) end
-                return shared.withRowOverride(self, true, origW, ...)
-            end
-        end
-    end
-
-    PATCHES["SearchHost"] = function(class)
-        local orig = class.UpdateSearch
-        if not orig then return end
-        class.UpdateSearch = function(self)
-            local prep = rawget(self, "_ptPrepareList")
-            if prep then pcall(prep, self.searchListAccessor and self.searchListAccessor()) end
-            orig(self)
-            if not hasCJK(self.searchTerm) then return end
-            local list = self.searchListAccessor and self.searchListAccessor()
-            if not list then return end
-            local q = self.searchTerm:lower()
-            local changed = false
-            for idx, entry in ipairs(list) do
-                local info = self.searchInfos[idx]
-                if info and not info.matches and not (type(entry) == "table" and entry.searchFilter) then
-                    local value = self.valueAccessor and self.valueAccessor(entry) or entry
-                    local idZh = (type(entry) == "table" and type(entry.label) == "string" and rawget(self, "_ptRowZh"))
-                        and shared.rowMapOf(self, list)[entry.label] or nil
-                    local zh = idZh and visible(idZh) or (type(value) == "string" and zhRaw(value) or nil)
-                    if zh and zh:lower():find(q, 1, true) then
-                        info.matches = true
-                        info.ranges = {}
-                        changed = true
-                    end
-                end
-            end
-            if changed then self:UpdateMatchCount() end
-        end
-    end
-    PATCHES["NotableDBControl"] = function(class)
-        local orig = class.DoesNotableMatchFilters
-        if orig then
-            class.DoesNotableMatchFilters = function(self, node)
-                local search = self.controls and self.controls.search
-                local buf = search and search.buf
-                if not hasCJK(buf) then return orig(self, node) end
-                search.buf = ""
-                local ok, eligible = pcall(orig, self, node)
-                search.buf = buf
-                if not ok or not eligible then return false end
-                local q = buf:lower()
-                local mode = self.controls.searchMode and self.controls.searchMode.selIndex or 1
-                if (mode == 1 or mode == 2) and node.dn then
-                    local dn = zhRaw(node.dn)
-                    if dn and dn:lower():find(q, 1, true) then return true end
-                end
-                if (mode == 1 or mode == 3) and node.sd then
-                    for _, line in ipairs(node.sd) do
-                        local t = zhRaw(line)
-                        if t and t:lower():find(q, 1, true) then return true end
-                    end
-                end
-                return false
-            end
-        end
-        local origRow = class.GetRowValue
-        if type(origRow) == "function" then
-            class.GetRowValue = function(self, column, index, node, ...)
-                local v = origRow(self, column, index, node, ...)
-                if type(v) == "string" and type(node) == "table" and type(node.dn) == "string" then
-                    local lead, rest = splitLeadColour(v)
-                    if rest == node.dn then
-                        local zh = zhInSource("anoint", rest)
-                        if zh then return lead .. zh end
-                    end
-                end
-                return v
-            end
-        end
-        local origValueTip = class.AddValueTooltip
-        if type(origValueTip) == "function" then
-            class.AddValueTooltip = function(self, tooltip, index, node, ...)
-                return shared.withNodeTooltip(node, origValueTip, self, tooltip, index, node, ...)
-            end
-        end
-    end
-
-    PATCHES["ItemDBControl"] = function(class)
-        local orig = class.DoesItemMatchFilters
-        if not orig then error("ItemDBControl missing DoesItemMatchFilters") end
-        local MOD_LINE_FIELDS = { "enchantModLines", "runeModLines", "implicitModLines", "explicitModLines" }
-        class.DoesItemMatchFilters = function(self, item)
-            local search = self.controls and self.controls.search
-            local buf = search and search.buf
-            if not hasCJK(buf) then return orig(self, item) end
-            search.buf = ""
-            local ok, eligible = pcall(orig, self, item)
-            search.buf = buf
-            if not ok or not eligible then return false end
-            local q = buf:lower()
-            local mode = self.controls.searchMode and self.controls.searchMode.selIndex or 1
-            if (mode == 1 or mode == 2) and item.name then
-                local zh = zhDisplay(item.name) or zhRaw(item.name)
-                if zh and zh:lower():find(q, 1, true) then return true end
-            end
-            if mode == 1 or mode == 3 then
-                for _, field in ipairs(MOD_LINE_FIELDS) do
-                    for _, line in pairs(item[field] or {}) do
-                        local t = line.line and zhDisplay(line.line)
-                        if t and t:lower():find(q, 1, true) then return true end
-                    end
-                end
-            end
-            return false
-        end
-        local origRow = class.GetRowValue
-        if type(origRow) == "function" then
-            class.GetRowValue = function(self, column, index, item, ...)
-                local v = origRow(self, column, index, item, ...)
-                if type(v) ~= "string" or type(item) ~= "table" or hasCJK(v) then return v end
-                local lead, rest = splitLeadColour(v)
-                local first, second = rest:match("^(.-), (.+)$")
-                if not first or first == "" or second:find(", ", 1, true) then return v end
-                local zf = (item.rarity == "UNIQUE" or item.rarity == "RELIC") and zhInSource("uniques", first) or PobToolsTranslateDisplay(first)
-                if zf == first then zf = nil end
-                local zs = zf and zhInSource("items", second)
-                return zs and (lead .. zf .. ", " .. zs) or v
-            end
-        end
-    end
-
-    PATCHES["MinionSearchListControl"] = function(class)
-        local orig = class.DoesEntryMatchFilters
-        if not orig then error("MinionSearchListControl missing DoesEntryMatchFilters") end
-        class.DoesEntryMatchFilters = function(self, searchStr, minionId, filterMode)
-            if orig(self, searchStr, minionId, filterMode) then return true end
-            local search = self.controls and self.controls.searchText
-            local buf = search and search.buf
-            if not hasCJK(buf) then return false end
-            local minion = self.data and self.data.minions and self.data.minions[minionId]
-            if not minion then return false end
-            local q = buf:lower()
-            if (filterMode == 1 or filterMode == 3) and minion.name then
-                local zh = zhDisplay(minion.name)
-                if zh and zh:lower():find(q, 1, true) then return true end
-            end
-            if (filterMode == 2 or filterMode == 3) and minion.skillList then
-                for _, skillId in ipairs(minion.skillList) do
-                    local skill = self.data.skills and self.data.skills[skillId]
-                    local zh = skill and skill.name and zhDisplay(skill.name)
-                    if zh and zh:lower():find(q, 1, true) then return true end
-                end
-            end
-            return false
-        end
-    end
-
-    PATCHES["CalcsTab"] = function(class)
-        local orig = class.SearchMatch
-        if not orig then error("CalcsTab missing SearchMatch") end
-        class.SearchMatch = function(self, txt)
-            local search = self.controls and self.controls.search
-            local buf = search and search.buf
-            if type(txt) == "string" and hasCJK(buf) then
-                local zh = zhDisplay(txt)
-                if zh and zh:lower():find(buf:lower(), 1, true) then return true end
-            end
-            return orig(self, txt)
-        end
     end
 end
 

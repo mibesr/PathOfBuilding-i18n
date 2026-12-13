@@ -1,5 +1,6 @@
 -- i18n/inject.lua: Lightweight class & module patch coordinator for PoB CJK UI and tooltips.
 local controls = require("i18n/ui_controls")
+local lists = require("i18n/ui_lists")
 local tooltips = require("i18n/ui_tooltips")
 
 local M = {}
@@ -37,7 +38,8 @@ function M.install()
     if type(common) ~= "table" or type(common.classes) ~= "table" then return end
 
     local PATCHES = {}
-    controls.register(PATCHES, wrapConstructor, wrapDrawWithSource, tooltips)
+    controls.register(PATCHES, wrapConstructor, wrapDrawWithSource)
+    lists.register(PATCHES, tooltips)
     tooltips.register(PATCHES, wrapConstructor, wrapDrawWithSource)
 
     local applied = {}

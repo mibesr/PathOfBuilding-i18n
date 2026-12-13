@@ -1,6 +1,7 @@
 -- i18n/ui_tooltips.lua: Tooltip line translation, GGPK multi-line grouping, PoE2 affix/jewel rules, and row-ID lookup.
 local utils = require("i18n/i18n_utils")
 local controls = require("i18n/ui_controls")
+local lists = require("i18n/ui_lists")
 
 local M = {}
 
@@ -10,6 +11,15 @@ local trim = utils.trim
 local visible = utils.visible
 local splitLeadColour = utils.splitLeadColour
 local splitNoteTail = utils.splitNoteTail
+local translateOn = utils.translateOn
+local zhRaw = utils.zhRaw
+local zhInSource = utils.zhInSource
+local zhGlobal = utils.zhGlobal
+local zhById = utils.zhById
+local zhByIdOnly = utils.zhByIdOnly
+local withSource = utils.withSource
+local withSlashCtx = utils.withSlashCtx
+local withKeepScope = utils.withKeepScope
 
 local UNIQUE_RARITY = { UNIQUE = true, RELIC = true }
 local FULLWIDTH_COLON = "\239\188\154"
@@ -20,58 +30,10 @@ local itemCtx, nodeCtx, affixTipCtx, gemCtx = nil, nil, nil, nil
 local nodeTipActive, nodeSdPairs, lineGroups, labelGroups = false, nil, nil, nil
 local popupStatIds, labelStatIds, nodeStatIds = nil, nil, nil
 
-local function translateOn() return PobToolsGetTranslate() end
-local function zhRaw(text) return visible(PobToolsTranslate(text)) end
-
 local function zhByStat(text, ctx, ids)
     local ok, zh = pcall(PobToolsTranslateStat, text, ctx, ids)
     if ok and type(zh) == "string" and zh ~= "" and zh ~= text then return zh end
     return nil
-end
-
-local function zhById(source, id, en)
-    if id == nil or type(en) ~= "string" or en == "" then return nil end
-    local zh = PobToolsTranslateId(source, id, en)
-    return (zh and zh ~= en) and zh or nil
-end
-
-local function zhByIdOnly(source, id, en)
-    if id == nil or type(en) ~= "string" or en == "" then return nil end
-    local okA, a = pcall(PobToolsTranslateId, source, id, en)
-    local okB, b = pcall(PobToolsTranslateId, source, id)
-    if okA and okB and type(a) == "string" and a ~= "" and a == b and a ~= en then return a end
-    return nil
-end
-
-local function zhInSource(source, name)
-    if type(name) ~= "string" or name == "" then return nil end
-    local prev = PobToolsSetSource(source)
-    local ok, zh = pcall(PobToolsTranslateDisplay, name)
-    PobToolsSetSource(prev)
-    return (ok and type(zh) == "string" and zh ~= "" and zh ~= name) and zh or nil
-end
-
-local function zhGlobal(s)
-    local prev = PobToolsSetSource(nil)
-    local ok, zh = pcall(PobToolsTranslateDisplay, s)
-    PobToolsSetSource(prev)
-    return (ok and type(zh) == "string" and zh ~= "" and zh ~= s) and zh or nil
-end
-
-local function withSource(name, fn, ...)
-    local prev = PobToolsSetSource(name)
-    local ok, a, b, c = pcall(fn, ...)
-    PobToolsSetSource(prev)
-    if not ok then error(a, 0) end
-    return a, b, c
-end
-
-local function withSlashCtx(ctx, fn, ...)
-    local prev = PobToolsSetSlashContext(ctx)
-    local ok, a, b, c = pcall(fn, ...)
-    PobToolsSetSlashContext(prev)
-    if not ok then error(a, 0) end
-    return a, b, c
 end
 
 local function originalNodeName(node, build)
@@ -305,7 +267,7 @@ local function buildFlavourGroups(item)
         if shown and #shown >= 2 and addGroups(m, plain, shown, "") then
             for k, z in pairs(m) do
                 if z then
-                    local cut, n = z:gsub("<default>{此物品能夠透過[^{}\n]+的祝福改造}", "")
+                    local cut, n = z:gsub("<default>{此物品[能夠]+透過[^{}\n]+的祝福改造}", ""):gsub("<default>{此物品能够通过[^{}\n]+的祝福改造}", ""):gsub("<default>{이 아이템은 [^{}\n]+의 축복으로 변형할 수 있습니다}", "")
                     if n > 0 then m[k] = (cut:gsub("\n%s*\n", "\n"):gsub("^%s*\n", ""):gsub("\n%s*$", "")) end
                 end
             end
@@ -483,88 +445,6 @@ local function modRowZh(v)
     if not id then return nil end
     local p = gameRules.headedRow and gameRules.headedRow(v.label) or nil
     return p and gameRules.headedRowZh(p, v, id) or zhStatRow(v.label, "item", statIdsOf("mod", id))
-end
-
-local function joinLines(s)
-    return (s:gsub("([^\n]?)\n+([^\n]?)", function(a, b)
-        return (a:match("[%w%%%+%-]") or b:match("[%w%%%+%-]")) and (a .. " " .. b) or (a .. b)
-    end))
-end
-
-local rowZhCache = setmetatable({}, { __mode = "k" })
-local function rowZhOf(ctl, v)
-    local f = rawget(ctl, "_ptRowZh")
-    if type(f) ~= "function" or type(v) ~= "table" then return nil end
-    local hit = rowZhCache[v]
-    if hit == nil then
-        local ok, zh = pcall(f, v)
-        hit = ok and type(zh) == "string" and zh ~= "" and zh or false
-        if hit and hit:find("\n", 1, true) then hit = joinLines(hit) end
-        rowZhCache[v] = hit
-    end
-    return hit or nil
-end
-
-local ROW_CONFLICT = {}
-function M.rowMapOf(ctl, list)
-    if type(list) ~= "table" then return {} end
-    local c = rawget(ctl, "_ptRowMap")
-    local n = #list
-    if c and c.list == list and c.n == n then
-        local rows, i = c.rows, 1
-        while i <= n and rows[i] == list[i] do i = i + 1 end
-        if i > n then return c.map end
-    end
-    local map, rows = {}, {}
-    for i = 1, n do
-        local v = list[i]
-        rows[i] = v
-        if type(v) == "table" and type(v.label) == "string" then
-            local zh = rowZhOf(ctl, v) or false
-            local had = map[v.label]
-            if had == nil then map[v.label] = zh elseif had ~= zh then map[v.label] = ROW_CONFLICT end
-        end
-    end
-    for k, z in pairs(map) do if type(z) ~= "string" then map[k] = nil end end
-    rawset(ctl, "_ptRowMap", { list = list, n = n, rows = rows, map = map })
-    return map
-end
-
-local activeRowOverride = nil
-local function setRowOverride(map)
-    activeRowOverride = map
-    PobToolsSetDrawOverride(map)
-end
-
-function M.withRowOverride(self, full, orig, ...)
-    if type(rawget(self, "_ptRowZh")) ~= "function" or not translateOn() then return orig(self, ...) end
-    local map = M.rowMapOf(self, self.list)
-    if not full then
-        local sel = type(self.list) == "table" and self.list[self.selIndex] or nil
-        local label = type(sel) == "table" and sel.label or nil
-        local zh = type(label) == "string" and map[label] or nil
-        map = zh and { [label] = zh } or {}
-    end
-    if next(map) == nil then return orig(self, ...) end
-    local prev = activeRowOverride
-    local ownTip = rawget(self, "DrawTooltip")
-    local tipFn = self.DrawTooltip
-    if type(tipFn) == "function" then
-        rawset(self, "DrawTooltip", function(...)
-            local cur = activeRowOverride
-            setRowOverride(nil)
-            local okT, a, b, c = pcall(tipFn, ...)
-            setRowOverride(cur)
-            if not okT then error(a, 0) end
-            return a, b, c
-        end)
-    end
-    setRowOverride(map)
-    local ok, a, b, c = pcall(orig, self, ...)
-    setRowOverride(prev)
-    rawset(self, "DrawTooltip", ownTip)
-    if not ok then error(a, 0) end
-    return a, b, c
 end
 
 function M.withNodeTooltip(node, fn, ...)
@@ -822,7 +702,7 @@ function M.register(PATCHES, wrapConstructor, wrapDrawWithSource)
         local orig = class.Draw
         class.Draw = function(self, ...)
             local ok, map = pcall(socketGroupNameMap, type(self) == "table" and self.list or nil)
-            return withDrawMap(ok and map or nil, orig, self, ...)
+            return lists.withDrawMap(ok and map or nil, orig, self, ...)
         end
     end
 
@@ -1280,7 +1160,7 @@ function M.register(PATCHES, wrapConstructor, wrapDrawWithSource)
             return orig(self, size, text, font, a4, ...)
         end
         local origDraw, origClear, origCheck = class.Draw, class.Clear, class.CheckForUpdate
-        if type(origDraw) == "function" then class.Draw = function(self, ...) return controls.withKeepScope(tooltipKeep[self], origDraw, self, ...) end end
+        if type(origDraw) == "function" then class.Draw = function(self, ...) return withKeepScope(tooltipKeep[self], origDraw, self, ...) end end
         if type(origClear) == "function" then class.Clear = function(self, ...) tooltipKeep[self] = nil; return origClear(self, ...) end end
         if origCheck then
             class.CheckForUpdate = function(self, ...)
