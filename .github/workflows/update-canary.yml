@@ -52,7 +52,7 @@ jobs:
           ref=$(grep -oE '\bREF [0-9a-f]{40}' "$port_dir/portfile.cmake" | awk '{print $2}')
           echo "LuaJIT $ref (from $port_dir)"
           git init -q luajit-src
-          git -C luajit-src fetch --quiet --depth 1 https://github.com "$ref"
+          git -C luajit-src fetch --quiet --depth 1 https://github.com/LuaJIT/LuaJIT "$ref"
           git -C luajit-src checkout -q FETCH_HEAD
           make -C luajit-src -j"$(nproc)" > /dev/null
           echo "LUAJIT=$PWD/luajit-src/src/luajit" >> "$GITHUB_ENV"
@@ -65,7 +65,7 @@ jobs:
             SimpleGraphic/libs/luautf8/lutf8lib.c -o cmod/lua-utf8.so
 
       - name: Fetch upstream ${{ matrix.branch }}
-        run: git clone --quiet --depth 1 --branch "${{ matrix.branch }}" "https://github.com{{ matrix.repo }}" upstream
+        run: git clone --quiet --depth 1 --branch "${{ matrix.branch }}" "https://github.com/${{ matrix.repo }}" upstream
 
       - name: Regenerate dev manifest
         if: matrix.branch == 'dev'
@@ -175,7 +175,7 @@ jobs:
       - name: Commit and push submodules if updated
         run: |
           git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@https://github.com"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
           if ! git diff --quiet PathOfBuilding PathOfBuilding-PoE2; then
             POE1_VER=$(grep -oE 'number="[^"]+"' PathOfBuilding/manifest.xml | head -n 1 | cut -d'"' -f2)
