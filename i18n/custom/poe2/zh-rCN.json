@@ -5,7 +5,10 @@
       "manual"
     ],
     "updated": "2026-12-14",
-    "entry_count": 0
+    "entry_count": 2
   },
-  "entries": {}
+  "entries": {
+    "Both": "全部",
+    "Companion": "同伴"
+  }
 }
