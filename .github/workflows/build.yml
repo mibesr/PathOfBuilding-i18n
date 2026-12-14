@@ -44,9 +44,9 @@ jobs:
           - name: x86_64
             runs_on: macos-15-intel
         app:
-          # - id: poe1
-          #   name: Path of Building
-          #   dmg_name: PathOfBuilding-i18n-Mac-PoE1
+          - id: poe1
+            name: Path of Building
+            dmg_name: PathOfBuilding-i18n-Mac
           - id: poe2
             name: Path of Building - PoE2
             dmg_name: PathOfBuilding-i18n-Mac-PoE2
@@ -140,8 +140,8 @@ jobs:
       fail-fast: false
       matrix:
         app:
-          # - id: poe1
-          #   name: Path of Building
+          - id: poe1
+            name: Path of Building
           - id: poe2
             name: Path of Building - PoE2
 
@@ -191,8 +191,8 @@ jobs:
       fail-fast: false
       matrix:
         app:
-          # - id: poe1
-          #   name: Path of Building
+          - id: poe1
+            name: Path of Building
           - id: poe2
             name: Path of Building - PoE2
 
