@@ -284,8 +284,10 @@ mkdir -p /tmp/pob-cache
 EXISTING_CACERT=$(find build -name "cacert.pem" 2>/dev/null | head -n 1 || true)
 [[ -n "$EXISTING_CACERT" && -f "$EXISTING_CACERT" ]] && cp "$EXISTING_CACERT" /tmp/pob-cache/cacert.pem
 
-[[ "$TARGET_GAME" == "poe1" || "$TARGET_GAME" == "all" ]] && \
+if [[ "$TARGET_GAME" == "poe1" || "$TARGET_GAME" == "all" ]]; then
     build_variant "poe1" "PathOfBuilding" "PathOfBuildingCommunity/PathOfBuilding" "Path of Building" "io.github.pob-i18n.poe1" "PathOfBuilding-i18n" "PathOfBuilding-i18n-Mac-PoE1"
+fi
 
-[[ "$TARGET_GAME" == "poe2" || "$TARGET_GAME" == "all" ]] && \
+if [[ "$TARGET_GAME" == "poe2" || "$TARGET_GAME" == "all" ]]; then
     build_variant "poe2" "PathOfBuilding-PoE2" "PathOfBuildingCommunity/PathOfBuilding-PoE2" "Path of Building - PoE2" "io.github.pob-i18n.poe2" "PathOfBuilding-i18n-PoE2" "PathOfBuilding-i18n-Mac-PoE2"
+fi
