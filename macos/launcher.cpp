@@ -10,7 +10,7 @@
 //      data paths from its own location.
 //
 //      On launch, the bundle's Contents/Resources/src tree is relocated
-//      into ~/Library/Application Support/PathOfBuildingMac/src so that
+//      into ~/Library/Application Support/PathOfBuilding-i18n/src so that
 //      (a) PoB's in-app updater has a user-writable destination for its
 //      downloads, and (b) runtime writes never invalidate the bundle's
 //      code signature. See RelocateRuntime() below.
@@ -300,7 +300,7 @@ int main(int argc, char** argv)
     char luaCPath[PATH_MAX * 4];
 
     if (bundleMode) {
-        // Relocate src/ into ~/Library/Application Support/PathOfBuildingMac
+        // Relocate src/ into ~/Library/Application Support/PathOfBuilding-i18n
         // so the in-app updater, SimpleGraphic.cfg, and imgui.ini all have
         // a user-writable destination that won't tamper with the signed
         // bundle.

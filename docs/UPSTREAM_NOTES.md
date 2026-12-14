@@ -414,7 +414,7 @@ ImGui::GetIO().IniFilename = s_imguiIniPath.c_str();
 **Fix (what we actually shipped in the macOS wrapper):** a `POB_MAC_USER_DIR` env var set by our launcher that both call sites read, falling back to `basePath` when unset. Chosen over the `sys->userPath` variant because:
 
 1. It's a *minimal* diff (~10 lines across the two files, no headers touched). Upstream merges stay clean.
-2. It lets the wrapper pick the subdir name (`PathOfBuildingMac/` in our case) without baking a name into upstream code that might not match whatever naming upstream prefers.
+2. It lets the wrapper pick the subdir name (`PathOfBuilding-i18n/` in our case) without baking a name into upstream code that might not match whatever naming upstream prefers.
 3. It follows the existing env-var pattern already in SG (`SG_BASE_PATH`).
 
 The env-var approach is what we'd suggest sending first as a conservative patch. The `sys->userPath` rewrite is the cleaner long-term fix if upstream wants to pick a subdir name and commit to it.

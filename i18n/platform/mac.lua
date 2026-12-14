@@ -142,12 +142,24 @@ function M.ensureImeBridge(logFn)
 end
 
 
+function M.makeDir(dir)
+    if type(dir) ~= "string" or dir == "" then return end
+    local okFfi, ffi = pcall(require, "ffi")
+    if okFfi and ffi then
+        if not _G._pobPosixMkdirCdef then
+            _G._pobPosixMkdirCdef = true
+            pcall(ffi.cdef, "int mkdir(const char *path, unsigned short mode);")
+        end
+        ffi.C.mkdir(dir, 493) -- 0755
+    end
+end
+
 function M.resolveUserDir(game)
     local macEnv = os.getenv("POB_MAC_USER_DIR")
     if macEnv and macEnv ~= "" then return macEnv end
     local home = os.getenv("HOME")
     if home and home ~= "" then
-        local appDir = (game == "poe2") and "PathOfBuildingMacPoE2" or "PathOfBuildingMac"
+        local appDir = (game == "poe2") and "PathOfBuilding-i18n-PoE2" or "PathOfBuilding-i18n"
         return home .. "/Library/Application Support/" .. appDir
     end
     return nil

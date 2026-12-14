@@ -31,7 +31,17 @@ PathOfBuilding-i18n/                 # 独立主仓库（跨平台构建、CI/CD
 │   │   ├── tooltip_core.lua         # 通用 Tooltip 调度引擎 (AddLine, 多行分组, WrapString, CalcBreakdown)
 │   │   ├── tooltip_item.lua         # 物品/词缀/暗金风味/宝石领域规则 (含 PoE2 词缀头与珠宝半径规则)
 │   │   └── tooltip_passive.lua      # 天赋树节点、Stat ID 索引与刺青/军团弹窗领域规则
-│   └── custom/                      # [自定义词典层] 随包内置扩展 JSON 词典 (zh-rCN / zh-rTW / ko-KR / poe1 / poe2)
+    └── custom/                      # [自定义词典层] 随包内置扩展 JSON 词典（手工维护与脚本抓取物理隔离）
+        ├── README.md                # 自定义词典格式规范与维护流程说明
+        ├── zh-rCN.json              # 通用简体中文补充词典（PoE 1 & PoE 2 共用）
+        ├── zh-rTW.json              # 通用繁体中文补充词典（PoE 1 & PoE 2 共用）
+        ├── ko-KR.json               # 通用韩文补充词典（PoE 1 & PoE 2 共用）
+        ├── poe1/                    # PoE 1 专属补充词典（*.fetched.json 为抓取层，*.json 为高优先级手工层）
+        │   ├── zh-rCN.json
+        │   └── zh-rCN.fetched.json  #（按需生成）PoE 1 编年史增量抓取词典
+        └── poe2/                    # PoE 2 专属补充词典（*.fetched.json 为抓取层，*.json 为高优先级手工层）
+            ├── zh-rCN.json
+            └── zh-rCN.fetched.json  #（按需生成）PoE 2 编年史增量抓取词典
 ├── macos/                           # macOS 启动器、签名/打包脚本与无头 Canary 测试脚本
 ├── linux/                           # Linux C 启动器（dlopen libSimpleGraphic.so -> entry.lua）
 ├── SimpleGraphic/                   # [独立 Fork 子模块] 定制 C++ 渲染与窗口引擎
@@ -98,7 +108,7 @@ platform/*  ──►  utils.lua  ──►  translator.lua / updater.lua
 macOS 签名后的 `.app/Contents/` 受 `_CodeSignature/CodeResources` 密封保护（只读且 `/Applications` 无写权限）。为兼顾签名完整性与可写状态，启动器采用**双目录分离架构**：
 
 - **`~/Library/Application Support/Path of Building/`**：PoB 原生用户数据目录（`Settings.xml`、`Builds/`），保持上游兼容。
-- **`~/Library/Application Support/PathOfBuildingMac[PoE2]/`**：包装器可写运行时目录：
+- **`~/Library/Application Support/PathOfBuilding-i18n[-PoE2]/`**：包装器可写运行时目录：
   1. **按需迁出（`RelocateRuntime`）**：启动时比对 `.bundle_version` 与编译期常量 `POB_BUNDLE_VERSION_STRING`：版本一致则跳过拷贝（保留已下载的 `TreeData` 或运行时状态）；版本变更（覆盖安装新版 DMG）则全量重置 `src/`，并始终覆盖同步最新引导入口 `entry.lua`。
   2. **ANGLE/Metal 预加载**：启动器按绝对路径依次 `dlopen` `libGLESv2.dylib` 与 `libEGL.dylib`，使 GLFW 后续裸名 `dlopen("libEGL.dylib")` 直接命中已加载镜像，无需污染 `DYLD_LIBRARY_PATH`。
   3. **环境变量契约**：设置 `SG_BASE_PATH`（指向只读 `Contents/Resources` 读取字体与兜底库）、`POB_MAC_USER_DIR`（引导 `SimpleGraphic.cfg` 与 `imgui.ini` 写入 App Support），并在 `LUA_PATH` 中优先检索 App Support 下的 `src/lua`。
@@ -220,12 +230,19 @@ Debug 开关无需重新编译即可在运行时即时切换原生更新行为�
 ### 5.5 三级自定义扩展词典（`i18n/translator.lua`）
 加载顺序如下，**后者自动覆盖前者**（支持精确匹配、大小写匹配、正则模板及剪贴板反向还原）：
 1. **官方语言包词典**：`<用户目录>/pob-i18n/Data/<locale>/`（在线热更新目标目录）。
-2. **随包内置扩展词典**：`i18n/custom/<locale>.json` 与 `i18n/custom/<game>/<locale>.json`（跟随安装包分发，补充上游新增未翻译文本）。
-3. **用户本地自定义词典**：`<用户目录>/pob-i18n/custom/<locale>.json` 与 `i18n/custom/<game>/<locale>.json`（**在线升级官方语言包时永久保留，不会被覆盖**）。
+2. **随包内置抓取扩展词典**：`i18n/custom/<game>/<locale>.fetched.json`（由 `audit-custom-dict.py` 按需从编年史抓取生成，可随时清空重抓）。
+3. **随包内置手工扩展词典**：`i18n/custom/<locale>.json` 与 `i18n/custom/<game>/<locale>.json`（人工维护与界面修复，脚本永不覆盖且优先级高于抓取词典）。
+4. **用户本地自定义词典**：`<用户目录>/pob-i18n/custom/<locale>.json` 与 `<用户目录>/pob-i18n/custom/<game>/<locale>.json`（**在线升级官方语言包时永久保留，不会被覆盖**）。
 
 JSON 格式示例（UTF-8 编码）：
 ```json
 {
+  "_meta": {
+    "description": "Custom dictionary overrides (zh-rCN)",
+    "sources": ["manual"],
+    "updated": "2026-12-14",
+    "entry_count": 1
+  },
   "entries": {
     "Prefix tag searches with a colon and exclude tags with a dash. e.g. :fire:lightning:-cold:area": "在标签前加冒号进行标签搜索，加减号排除标签。例如 :fire:lightning:-cold:area"
   }
@@ -277,7 +294,7 @@ python3 scripts/toggle-debug-update.py off --game=poe2
    python3 scripts/toggle-debug-update.py test-pack --game=poe2 --clean-data --locale=zh-rCN
    ```
    *(配置文件实际存储路径：)*
-   - **macOS**：`~/Library/Application Support/PathOfBuildingMacPoE2/pob-i18n/prefs.json`（PoE 1 为 `PathOfBuildingMac`）
+   - **macOS**：`~/Library/Application Support/PathOfBuilding-i18n-PoE2/pob-i18n/prefs.json`（PoE 1 为 `PathOfBuilding-i18n`）
    - **Windows**：`%APPDATA%\Path of Building - PoE2\pob-i18n\prefs.json`（PoE 1 为 `Path of Building`）
    - **Linux**：`~/.local/share/Path of Building - PoE2/pob-i18n/prefs.json`（PoE 1 为 `Path of Building`）
 
@@ -287,12 +304,44 @@ python3 scripts/toggle-debug-update.py off --game=poe2
    - **解压与热重载检查**：点击弹窗底部 **「更新」** 按钮，按钮短暂显示 **`语言包更新中...`** 后恢复为 **「检查更新」**，左下角弹出 Toast 提示 **「语言包已更新 / 已加载 data-XX 词典。」**，界面词典即时刷新且无需重启客户端。
    - **最新状态幂等检查**：更新至最新版本号后，再次手动点击 **「检查更新」**，确认提示无可用更新且不重复下载。
 
-3. **静态布局检查**：
-   ```bash
-   bash scripts/verify-i18n-layout.sh
-   ```
-
 ---
+
+
+### 6.4 跨语言词典分析与自定义词典审计（`scripts/audit-custom-dict.py`）
+
+项目采用**“上游语言包为主、按需爬取补充、定期自动淘汰”**的轻量化维护策略，通过 `scripts/audit-custom-dict.py` 实现全生命周期自动化管理，避免自建庞大词库带来的长期维护负担：
+
+#### 1. 核心定位与生命周期闭环
+1. **平时完全依赖上游**：日常词条均由上游在线语言包（`PobTools-DataV2-*.zip`）提供。
+2. **新赛季/缺漏按需补充**：仅当上游尚未收录关键实体（如 PoE2 野兽库怪物、新赛季刚上线的核心装备/宝石/天赋）时，通过脚本从 `poe2db.tw` / `poedb.tw` 精准抓取补充至 `i18n/custom/`。
+3. **上游更新后自动淘汰（`audit --prune`）**：上游官方语言包发布新版并收录相关词条后，执行 `audit --prune` 自动清理已完全一致的冗余词条，并对与上游存在差异的词条输出冲突提示，确保永远不阻塞上游更新。
+
+#### 2. 脚本独立解耦架构
+- **分游戏独立策略表（`GAME_STRATEGIES`）**：`poe1`（`poedb.tw`）与 `poe2`（`poe2db.tw`）各自独立维护分类总表路径，自动跳过 `ui.json`、`stats.json`、`title_words.json` 等软件界面与动态词缀模板文件。
+- **分类型独立页面解析器**：
+  - `parse_standard_page`：通用解析器，提取物品、怪物与天赋纯标题并剥离末尾英文后缀；
+  - `parse_unique_page`：暗金专用解析器，从 `<div class="itemName">` 首行提取纯暗金主名，并配对提取 `flavourText` 背景故事；
+  - `parse_gem_page`：技能宝石专用解析器，提取宝石名称与 `secDescrText` 技能机制描述。
+- **并发与缓存安全**：默认 4 线程并发 + `0.05s` 礼貌请求间隔防限流；内置 `_scraper_schema_hash()` 规则签名校验（规则更新自动作废旧空缓存、保留已命中译文），网络超时不写入负缓存，支持 `Ctrl+C` 优雅中断保存。
+
+#### 3. 自定义词典存放规范（`i18n/custom/`）
+- 所有补充类型（实体名称、长段技能/暗金背景、界面修复文本、`#` 数值模板）统一保存在 `i18n/custom/<locale>.json`（通用）或 `i18n/custom/<game>/<locale>.fetched.json`（脚本抓取）与 `i18n/custom/<game>/<locale>.json`（手工维护，优先级更高）的顶层 `"entries"` 字典中，加载时由 `translator.lua` 自动分发；顶层 `"_meta"` 字段自动维护来源、游戏版本号、更新日期与总词条数。
+
+#### 4. 日常维护命令速查
+
+```bash
+# 1. 查看本地已下载语言包的逐文件及总词条数统计矩阵
+python3 scripts/audit-custom-dict.py stats --game=poe2
+
+# 2. 发现个别漏译时单条检索（本地词典 / 自定义词典 / 在线编年史）
+python3 scripts/audit-custom-dict.py query "Mighty Silverfist" --game=poe2 --fetch-db
+
+# 3. 针对指定实体文件按需并发抓取补充（跳过界面与占位符模板）
+python3 scripts/audit-custom-dict.py diff --game=poe2 --target=zh-rCN --ref=zh-rTW --files=monsters.json,items.json,gems.json,passives.json --fetch-db --apply
+
+# 4. 上游语言包升级后，自动清理 i18n/custom/ 中已被官方收录的完全一致词条
+python3 scripts/audit-custom-dict.py audit --game=poe2 --locale=zh-rCN --prune
+```
 
 ## 7. 正式发版与 macOS 签名/公证配置
 
@@ -361,7 +410,7 @@ git push --no-recurse-submodules
 ```python
 python3 - <<'EOF'
 import json, pathlib
-p = pathlib.Path.home() / "Library/Application Support/PathOfBuildingMacPoE2/pob-i18n/prefs.json"
+p = pathlib.Path.home() / "Library/Application Support/PathOfBuilding-i18n-PoE2/pob-i18n/prefs.json"
 d = json.loads(p.read_text(encoding="utf-8"))
 d["data_num"] = 28
 d["locale"] = "zh-rCN"

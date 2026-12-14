@@ -15,6 +15,7 @@ CMakeUserPresets.json
 build*/
 stage*/
 .cache/
+__pycache__/
 
 # macOS Finder metadata
 .DS_Store

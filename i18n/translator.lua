@@ -180,8 +180,10 @@ local function loadAuxiliaryTables(baseDir, meta)
     dictBySource["custom"] = customBucket
     local customPaths = {
         "i18n/custom/" .. ctx.prefs.locale .. ".json",
+        "i18n/custom/" .. ctx.GAME .. "/" .. ctx.prefs.locale .. ".fetched.json",
         "i18n/custom/" .. ctx.GAME .. "/" .. ctx.prefs.locale .. ".json",
         ctx.I18N_DIR .. "/custom/" .. ctx.prefs.locale .. ".json",
+        ctx.I18N_DIR .. "/custom/" .. ctx.GAME .. "/" .. ctx.prefs.locale .. ".fetched.json",
         ctx.I18N_DIR .. "/custom/" .. ctx.GAME .. "/" .. ctx.prefs.locale .. ".json",
     }
     for _, cPath in ipairs(customPaths) do

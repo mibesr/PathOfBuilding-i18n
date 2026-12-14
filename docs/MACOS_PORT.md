@@ -11,7 +11,7 @@ PathOfBuilding is ~95% pure Lua running inside SimpleGraphic, a C++ host library
 This is a three-repo project:
 
 ```
-PathOfBuilding-Mac                        ← this repo (the wrapper)
+PathOfBuilding-i18n                        ← this repo (the wrapper)
 ├── CMakeLists.txt                         top-level build — orchestrates SG + launcher + bundle
 ├── macos/
 │   ├── launcher.cpp                       the .app's main binary (~340 lines, C++17 + std::filesystem)
@@ -39,7 +39,7 @@ The wrapper's top-level `CMakeLists.txt` does:
 ```
 Path of Building.app/
 ├── Contents/
-│   ├── Info.plist                          CFBundleIdentifier = ch.spidy.PathOfBuildingMac
+│   ├── Info.plist                          CFBundleIdentifier = io.github.pob-i18n.poe1
 │   ├── MacOS/
 │   │   ├── Path of Building                our launcher (launcher.cpp)
 │   │   ├── libSimpleGraphic.dylib          SG engine
@@ -72,7 +72,7 @@ Two App Support directories, deliberately separate:
 │   ├── Settings.xml                         window prefs, recent builds, UI scale, cloud provider
 │   └── Builds/                              user's saved builds
 │
-└── PathOfBuildingMac/                      our wrapper runtime state
+└── PathOfBuilding-i18n/                      our wrapper runtime state
     ├── .bundle_version                     refresh-detection marker (compared to compile-time constant)
     ├── src/                                relocated Lua tree — this is PoB's live working directory
     │   ├── lua/                            updater-managed runtime/lua modules
@@ -86,7 +86,7 @@ Two App Support directories, deliberately separate:
 ### Why two directories
 
 - **`Path of Building/`** is what PoB's `Main.lua` writes via `GetUserPath() .. "Path of Building/"` — the user-facing data dir. We don't touch it, and if an official PoB mac build ever ships, its user data can coexist here without colliding.
-- **`PathOfBuildingMac/`** is ours. Wrapper-specific runtime state that the user never has to care about — if they delete it, the launcher rebuilds it from the bundle on next launch.
+- **`PathOfBuilding-i18n/`** is ours. Wrapper-specific runtime state that the user never has to care about — if they delete it, the launcher rebuilds it from the bundle on next launch.
 
 ## launcher.cpp
 
@@ -99,8 +99,8 @@ What it does, in order:
 3. **Load `libSimpleGraphic.dylib`** from the same directory and `dlsym` the single export `RunLuaFileAsWin`.
 4. **Detect bundle vs. dev mode** by checking if `<exeDir>/../Resources/src/Launch.lua` exists. In bundle mode the launcher ignores argv entirely and auto-discovers paths; in dev mode argv[1] is a path to a Lua script and paths are derived relative to it (matches PR #98's `linux/launcher.c` pattern).
 5. **Relocate `src/` into App Support** (bundle mode only) — see next section.
-6. **Set environment variables** for SG: `SG_BASE_PATH` (always points at bundle `Contents/Resources` for fonts and bundled Lua fallbacks), `POB_MAC_USER_DIR` (points at `PathOfBuildingMac/`), `LUA_PATH`, `LUA_CPATH`. `LUA_PATH` searches `PathOfBuildingMac/src/lua` first so updater-managed runtime Lua modules can override the bundled fallback.
-7. **Call `RunLuaFileAsWin(1, { scriptPath, NULL })`** where `scriptPath` is `<AppSupport>/PathOfBuildingMac/src/mac_entry.lua`. SG then sets its internal `scriptPath` to the parent directory and everything downstream runs out of App Support.
+6. **Set environment variables** for SG: `SG_BASE_PATH` (always points at bundle `Contents/Resources` for fonts and bundled Lua fallbacks), `POB_MAC_USER_DIR` (points at `PathOfBuilding-i18n/`), `LUA_PATH`, `LUA_CPATH`. `LUA_PATH` searches `PathOfBuilding-i18n/src/lua` first so updater-managed runtime Lua modules can override the bundled fallback.
+7. **Call `RunLuaFileAsWin(1, { scriptPath, NULL })`** where `scriptPath` is `<AppSupport>/PathOfBuilding-i18n/src/mac_entry.lua`. SG then sets its internal `scriptPath` to the parent directory and everything downstream runs out of App Support.
 
 `CMAKE_CXX_STANDARD 17` is set at wrapper scope in the top-level `CMakeLists.txt` because `std::filesystem` and `std::optional` need it.
 
@@ -108,11 +108,11 @@ What it does, in order:
 
 Every bundle-mode launch calls `RelocateRuntime(bundleSrc)`:
 
-1. Compute `~/Library/Application Support/PathOfBuildingMac/` (via `$HOME` with `getpwuid` fallback — same pattern as SG's `sys_main_c::FindUserPath`).
-2. Read the marker `PathOfBuildingMac/.bundle_version`. Compare string-equality against `POB_BUNDLE_VERSION_STRING` (a compile-time constant set from the `POB_BUNDLE_VERSION` CMake variable).
+1. Compute `~/Library/Application Support/PathOfBuilding-i18n/` (via `$HOME` with `getpwuid` fallback — same pattern as SG's `sys_main_c::FindUserPath`).
+2. Read the marker `PathOfBuilding-i18n/.bundle_version`. Compare string-equality against `POB_BUNDLE_VERSION_STRING` (a compile-time constant set from the `POB_BUNDLE_VERSION` CMake variable).
 3. **If marker matches**: no-op for `src/`. The extracted tree is up-to-date for this DMG, and any in-app updater state accumulated since is preserved.
 4. **If marker is missing or stale**: `fs::remove_all(appSrc)` then `fs::copy(bundleSrc, appSrc, fs::copy_options::recursive)`, then write the new marker. Logged to stderr as `RelocateRuntime: bundle version changed (marker=X, bundle=Y), refreshing …`.
-5. **Always** overwrite `PathOfBuildingMac/src/mac_entry.lua` from the bundle. It's our bootstrap file, PoB's updater never touches it (excluded from the manifest), and keeping it always-fresh lets dev iteration on `mac_entry.lua` take effect on next launch without needing a `POB_BUNDLE_VERSION` bump.
+5. **Always** overwrite `PathOfBuilding-i18n/src/mac_entry.lua` from the bundle. It's our bootstrap file, PoB's updater never touches it (excluded from the manifest), and keeping it always-fresh lets dev iteration on `mac_entry.lua` take effect on next launch without needing a `POB_BUNDLE_VERSION` bump.
 
 ### Why this shape
 
@@ -128,7 +128,7 @@ Option B splits the tree: the bundle ships a read-only "factory default" Lua tre
 1. User installs v0.1 of our DMG (bundled PoB 2.63.0):
    - `.bundle_version` missing → refresh → `src/` = PoB 2.63.0, marker = `2.63.0`
 2. User runs PoB, in-app updater pulls PoB 2.64.0:
-   - Updater writes to `PathOfBuildingMac/src/` directly. Marker unchanged.
+   - Updater writes to `PathOfBuilding-i18n/src/` directly. Marker unchanged.
 3. User relaunches v0.1:
    - Marker `2.63.0` matches bundle version → no-op, preserves in-app 2.64.0
 4. User downloads v0.2 DMG (bundled PoB 2.65.0), replaces `/Applications/Path of Building.app`:

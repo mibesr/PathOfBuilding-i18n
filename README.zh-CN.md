@@ -29,7 +29,7 @@
 为控制安装包体积，默认发行版仅保留了当前及近期版本的天赋树数据（`TreeData`）。如果你导入了早期赛季的历史 Build 并提示缺少对应版本的天赋树数据，可通过修改 `prefs.json` 临时开启原生更新校验来自动补全：
 
 1. 完全退出 Path of Building，打开对应平台的 `prefs.json` 配置文件：
-   - **macOS**：`~/Library/Application Support/PathOfBuildingMac/pob-i18n/prefs.json`（PoE 2 为 `PathOfBuildingMacPoE2`）
+   - **macOS**：`~/Library/Application Support/PathOfBuilding-i18n/pob-i18n/prefs.json`（PoE 2 为 `PathOfBuilding-i18n-PoE2`）
    - **Windows**：`%APPDATA%\Path of Building\pob-i18n\prefs.json`（PoE 2 为 `Path of Building - PoE2`）
    - **Linux**：`~/.local/share/Path of Building/pob-i18n/prefs.json`（PoE 2 为 `Path of Building - PoE2`）
 2. 将 `"debug_native_update"` 修改为 `true`（若没有该字段则手动添加）：

@@ -135,10 +135,12 @@ local function applyStagedPack(pkg, onComplete)
     local utilsModPath = (package.searchpath and package.searchpath("i18n/utils", package.path)) or "i18n/utils.lua"
 
     local extractScript = [[
-        local zipPath, destDir, utilsModPath = ...
-        local chunk = loadfile(utilsModPath) or loadfile("i18n/utils.lua")
-        if not chunk then return false, "Cannot load i18n/utils.lua" end
-        local utilsMod = chunk()
+        local zipPath, destDir, mainPkgPath = ...
+        local appRoot = type(destDir) == "string" and destDir:gsub("[/\\][^/\\]+$", "") or ""
+        local extraPaths = (appRoot ~= "") and (appRoot .. "/src/?.lua;" .. appRoot .. "/src/?/init.lua;") or ""
+        package.path = extraPaths .. ((type(mainPkgPath) == "string" and mainPkgPath ~= "") and mainPkgPath or package.path)
+        local okU, utilsMod = pcall(require, "i18n/utils")
+        if not (okU and utilsMod) then return false, "Cannot load i18n/utils: " .. tostring(utilsMod) end
         local okExtract, extractErr = utilsMod.extractZip(zipPath, destDir)
         if okExtract then os.remove(zipPath) end
         return okExtract, extractErr
@@ -166,7 +168,7 @@ local function applyStagedPack(pkg, onComplete)
         if onComplete then onComplete(ok) end
     end
 
-    local id = LaunchSubScript(extractScript, "NewFileSearch,MakeDir", "ConPrintf", zipPath, ctx.I18N_DIR, utilsModPath)
+    local id = LaunchSubScript(extractScript, "NewFileSearch,MakeDir", "ConPrintf", zipPath, ctx.I18N_DIR, package.path)
     ctx.log(string.format("[Updater] Spawned extract subscript id=%s dest=%s", tostring(id), tostring(ctx.I18N_DIR)))
     if id and type(launch.RegisterSubScript) == "function" then
         launch:RegisterSubScript(id, function(ok, err) finish(ok, err) end)
@@ -179,7 +181,17 @@ local function downloadAndExtractInBg(url, zipPath, destDir, onProgress, onStage
     local userAgent = "PathOfBuilding-" .. tostring(utils.OS_NAME)
     local utilsModPath = package.searchpath and package.searchpath("i18n/utils", package.path) or nil
     local script = [[
-        local url, zipPath, destDir, proto, proxy, noSSL, userAgent, utilsModPath = ...
+        local url, zipPath, destDir, mainPkgPath, proto, proxy, noSSL, userAgent = ...
+        local appRoot = type(destDir) == "string" and destDir:gsub("[/\\][^/\\]+$", "") or ""
+        local extraPaths = ""
+        if appRoot ~= "" then
+            extraPaths = appRoot .. "/src/?.lua;" .. appRoot .. "/src/?/init.lua;"
+        end
+        if type(mainPkgPath) == "string" and mainPkgPath ~= "" then
+            package.path = extraPaths .. mainPkgPath
+        else
+            package.path = extraPaths .. package.path
+        end
         local curl = require("lcurl.safe")
         local easy, f = curl.easy(), io.open(zipPath, "wb")
         if not f then return false, "Open failed" end
@@ -203,8 +215,7 @@ local function downloadAndExtractInBg(url, zipPath, destDir, onProgress, onStage
         if err then os.remove(zipPath) return false, err:msg()
         elseif code ~= 200 then os.remove(zipPath) return false, "HTTP " .. tostring(code) end
         PobToolsDownloadStage()
-        local chunk = utilsModPath and loadfile(utilsModPath)
-        local utilsMod = chunk and chunk() or require("i18n/utils")
+        local utilsMod = require("i18n/utils")
         local okExtract, extractErr = utilsMod.extractZip(zipPath, destDir)
         os.remove(zipPath)
         return okExtract, extractErr or "Failed to extract zip"
@@ -217,7 +228,7 @@ local function downloadAndExtractInBg(url, zipPath, destDir, onProgress, onStage
         else onProgress(string.format("%.1f MB", now / 1048576), nil) end
     end
     _G.PobToolsDownloadStage = function() if onStage then onStage() end end
-    local id = LaunchSubScript(script, "", "ConPrintf,MakeDir,PobToolsDownloadProgress,PobToolsDownloadStage", url, zipPath, destDir, launch.connectionProtocol, launch.proxyURL, launch.noSSL or false, userAgent, utilsModPath)
+    local id = LaunchSubScript(script, "NewFileSearch,MakeDir", "ConPrintf,PobToolsDownloadProgress,PobToolsDownloadStage", url, zipPath, destDir, package.path, launch.connectionProtocol, launch.proxyURL, launch.noSSL or false, userAgent)
     if id and type(launch.RegisterSubScript) == "function" then
         launch:RegisterSubScript(id, function(ok, e) _G.PobToolsDownloadProgress, _G.PobToolsDownloadStage = nil, nil if onComplete then onComplete(ok, e) end end)
     elseif onComplete then

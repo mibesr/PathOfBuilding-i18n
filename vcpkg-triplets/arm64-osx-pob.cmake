@@ -1,4 +1,4 @@
-# PathOfBuilding-Mac overlay triplet for arm64-osx.
+# PathOfBuilding-i18n overlay triplet for arm64-osx.
 #
 # Identical to the stock arm64-osx triplet (static library linkage), except:
 #
@@ -15,7 +15,7 @@
 #      object files with minos=15.0 that the linker silently merges into
 #      our minos=11.0 binary — a latent runtime crash on macOS <15.
 #
-# Lives in the PathOfBuilding-Mac wrapper (not inside SimpleGraphic) because
+# Lives in the PathOfBuilding-i18n wrapper (not inside SimpleGraphic) because
 # these are release-policy choices the wrapper makes about what kind of
 # binary it ships. Anyone embedding SG in a different wrapper should provide
 # their own overlay triplet with their own deployment target / linkage

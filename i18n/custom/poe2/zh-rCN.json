@@ -1,3 +1,11 @@
 {
+  "_meta": {
+    "description": "Manual custom dictionary overrides (poe2/zh-rCN)",
+    "sources": [
+      "manual"
+    ],
+    "updated": "2026-12-14",
+    "entry_count": 0
+  },
   "entries": {}
 }

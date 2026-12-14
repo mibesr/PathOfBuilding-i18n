@@ -12,7 +12,7 @@ def get_prefs_paths(game: str = "all"):
     home = pathlib.Path.home()
     if sys_name == "Darwin":
         base = home / "Library/Application Support"
-        mapping = {"poe2": "PathOfBuildingMacPoE2", "poe1": "PathOfBuildingMac"}
+        mapping = {"poe2": "PathOfBuilding-i18n-PoE2", "poe1": "PathOfBuilding-i18n"}
     elif sys_name == "Windows":
         base = pathlib.Path(os.environ.get("APPDATA", home / "AppData/Roaming"))
         mapping = {"poe2": "Path of Building - PoE2", "poe1": "Path of Building"}

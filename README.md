@@ -29,7 +29,7 @@ Originally forked from `PathOfBuilding-Mac`, this project has diverged significa
 To keep release packages lightweight, older passive tree versions (`TreeData`) are trimmed by default. If you import a legacy build and PoB reports missing passive tree data, you can temporarily enable the native upstream file checker via `prefs.json`:
 
 1. Close Path of Building and open your `prefs.json` configuration file:
-   - **macOS**: `~/Library/Application Support/PathOfBuildingMac/pob-i18n/prefs.json` (or `PathOfBuildingMacPoE2` for PoE 2)
+   - **macOS**: `~/Library/Application Support/PathOfBuilding-i18n/pob-i18n/prefs.json` (or `PathOfBuilding-i18n-PoE2` for PoE 2)
    - **Windows**: `%APPDATA%\Path of Building\pob-i18n\prefs.json` (or `Path of Building - PoE2` for PoE 2)
    - **Linux**: `~/.local/share/Path of Building/pob-i18n/prefs.json` (or `Path of Building - PoE2` for PoE 2)
 2. Set `"debug_native_update"` to `true`:

@@ -46,10 +46,10 @@ jobs:
         app:
           # - id: poe1
           #   name: Path of Building
-          #   dmg_name: PathOfBuilding-Mac-PoE1
+          #   dmg_name: PathOfBuilding-i18n-Mac-PoE1
           - id: poe2
             name: Path of Building - PoE2
-            dmg_name: PathOfBuilding-Mac-PoE2
+            dmg_name: PathOfBuilding-i18n-Mac-PoE2
 
     steps:
       - name: Checkout (with submodules)

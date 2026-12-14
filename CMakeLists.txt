@@ -19,13 +19,13 @@ if (NOT DEFINED VCPKG_MANIFEST_DIR)
     set(VCPKG_MANIFEST_DIR "${CMAKE_CURRENT_SOURCE_DIR}/SimpleGraphic" CACHE PATH "")
 endif()
 
-project(PathOfBuilding-Mac C CXX)
+project(PathOfBuilding-i18n C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 set(POB_BUNDLE_NAME "Path of Building" CACHE STRING "")
-set(POB_BUNDLE_ID "ch.spidy.PathOfBuildingMac" CACHE STRING "")
-set(POB_APP_SUPPORT_DIR "PathOfBuildingMac" CACHE STRING "")
+set(POB_BUNDLE_ID "io.github.pob-i18n.poe1" CACHE STRING "")
+set(POB_APP_SUPPORT_DIR "PathOfBuilding-i18n" CACHE STRING "")
 set(POB_LUA_TREE "${CMAKE_CURRENT_SOURCE_DIR}/PathOfBuilding" CACHE PATH "")
 
 pob_platform_prepare_engine()

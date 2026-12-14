@@ -1,4 +1,12 @@
 {
+  "_meta": {
+    "description": "Custom dictionary overrides for custom/ko-KR",
+    "sources": [
+      "manual"
+    ],
+    "updated": "2026-12-14",
+    "entry_count": 1
+  },
   "entries": {
     "per point": "포인트당"
   }

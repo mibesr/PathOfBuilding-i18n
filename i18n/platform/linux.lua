@@ -1,6 +1,18 @@
 -- i18n/platform/linux.lua: Linux-specific XDG path and POSIX profiling helpers.
 local M = {}
 
+function M.makeDir(dir)
+    if type(dir) ~= "string" or dir == "" then return end
+    local okFfi, ffi = pcall(require, "ffi")
+    if okFfi and ffi then
+        if not _G._pobPosixMkdirCdef then
+            _G._pobPosixMkdirCdef = true
+            pcall(ffi.cdef, "int mkdir(const char *path, unsigned short mode);")
+        end
+        ffi.C.mkdir(dir, 493) -- 0755
+    end
+end
+
 function M.resolveUserDir(game)
     local xdg = os.getenv("XDG_DATA_HOME")
     if not xdg or xdg == "" then
